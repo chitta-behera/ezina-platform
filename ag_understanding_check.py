@@ -62,7 +62,6 @@ CROP_SYNONYMS = {
 # API calls
 # --------------------------------------------------------------------------
 def _api_key() -> str:
-    return "AIzaSyBo9SZsGevbJp762DdLNb7AWQznBEXUP_8"
     key = os.environ.get("AG_UNDERSTANDING_API_KEY")
     if not key:
         sys.exit("Set AG_UNDERSTANDING_API_KEY in .env (see setup notes at the top).")
