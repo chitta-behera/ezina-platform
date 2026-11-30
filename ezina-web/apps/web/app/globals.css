@@ -112,7 +112,7 @@ html[data-story-in-view] .floating-wa {
   to { transform: scaleX(1); }
 }
 
-/* ---------- What buyers receive (BuyersShowcase) ---------- */
+/* ---------- Card stepper styles (bx-*): used by the unused StoryShowcase; BuyersShowcase was removed 2026-11-30 ---------- */
 /* Header texture: faint grid. */
 .bx-grid {
   background-image:
@@ -171,7 +171,7 @@ html[data-story-in-view] .floating-wa {
 }
 /* Floating note swaps with the step. */
 .bx-float-in { animation: bx-pop 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; animation-delay: 0.25s; }
-/* Validation story extras: spinner while a step "works", price bars growing from 0 (transform only). */
+/* StoryShowcase extras (component not in use; kept for a real case study): spinner while a step "works", price bars growing from 0 (transform only). */
 .bx-spin { animation: bx-spin 0.8s linear infinite; }
 @keyframes bx-spin { to { transform: rotate(360deg); } }
 .bx-run .bx-bar { transform-origin: left center; animation: bx-bar 0.9s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
@@ -210,3 +210,53 @@ html[data-story-in-view] .floating-wa {
 }
 /* Reduced motion: a static ring for 2 s (removed by the script), no pulse. */
 .plan-flash-static::after { opacity: 1; }
+
+/* ---------- "How Ezina works" journey timeline (JourneyTabs) ----------
+ * Default (no JS, reduced motion): final state. .hw-armed hides the steps until the section is in view;
+ * .hw-run plays the entrance (steps fade up 80 ms apart, the line fills segment by segment, each circle lights up
+ * as the line reaches it). The list is remounted on tab change, so the entrance replays. */
+.hw-armed:not(.hw-run) .hw-step { opacity: 0; }
+.hw-armed:not(.hw-run) .hw-fill { transform: scaleX(0); }
+.hw-run .hw-step {
+  animation: reveal-up 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 80ms);
+}
+.hw-run .hw-fill {
+  transform-origin: left center;
+  animation: hw-fill-x 0.38s ease-in-out both;
+  animation-delay: calc(0.2s + var(--i, 0) * 0.38s);
+}
+.hw-run .hw-dot { animation: hw-dot 0.5s ease-out both; animation-delay: calc(0.1s + var(--i, 0) * 0.38s); }
+.hw-run .hw-note { animation: reveal-up 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; animation-delay: 1.2s; }
+@keyframes hw-fill-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes hw-fill-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes hw-dot {
+  0% { background-color: var(--color-paper); border-color: var(--color-line); box-shadow: 0 0 0 0 rgb(252 74 26 / 0.35); }
+  60% { box-shadow: 0 0 0 8px rgb(252 74 26 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(252 74 26 / 0); }
+}
+/* Phones: vertical line, filled top to bottom. */
+@media (width < 40rem) {
+  .hw-armed:not(.hw-run) .hw-fill { transform: scaleY(0); }
+  .hw-run .hw-fill { transform-origin: center top; animation-name: hw-fill-y; }
+}
+
+/* ---------- Verification cards (EvidenceCards) ----------
+ * Default (no JS, reduced motion): final state. .ev-armed hides rows until in view; .ev-run plays the entrance:
+ * rows fade up ~70 ms apart, check marks draw, then the desktop connector draws left to right and its label appears. */
+.ev-check path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.ev-line { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.ev-armed:not(.ev-run) .ev-row,
+.ev-armed:not(.ev-run) .ev-label,
+.ev-armed:not(.ev-run) .ev-dot,
+.ev-armed:not(.ev-run) .ev-head { opacity: 0; }
+.ev-armed:not(.ev-run) .ev-check path,
+.ev-armed:not(.ev-run) .ev-line { stroke-dashoffset: 1; }
+.ev-run .ev-row { animation: reveal-up 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.ev-run .ev-check path { animation: ev-draw 0.4s ease-out both; animation-delay: calc(var(--i, 0) * 70ms + 0.2s); }
+.ev-run .ev-dot { animation: ev-fade 0.3s ease-out both; animation-delay: 0.6s; }
+.ev-run .ev-line { animation: ev-draw 0.8s cubic-bezier(0.5, 0, 0.3, 1) both; animation-delay: 0.65s; }
+.ev-run .ev-label { animation: ev-fade 0.35s ease-out both; animation-delay: 1.2s; }
+.ev-run .ev-head { animation: ev-fade 0.2s ease-out both; animation-delay: 1.4s; }
+@keyframes ev-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ev-fade { from { opacity: 0; } to { opacity: 1; } }

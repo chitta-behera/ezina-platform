@@ -119,8 +119,55 @@ Last updated: 2026-11-27
 - 2026-11-27: WhatsApp phone a further 10% taller (max 678px; tablets have their own cap). Fits one screen at
   1440×900 (678), 1366×768 (600), 1280×720 (552), 1024×768 (600), 768×1024 (638), 390×844 (590) and 375×667 (413).
   Axe clean; build passes.
+- 2026-11-30: hero and closing "Get Started / Coming soon" replaced by a working primary "Explore Ezina" button that
+  smooth-scrolls to "How Ezina works" (lands just under the sticky header). Hero sub-heading updated; the three hero
+  cards are now title-only: Verified sellers & suppliers, Crop & land validation, Market prices with sources.
+  `getStartedUrl` / `appUrl` kept for the app launch. Hero fits one screen at 1440×900 and 1366×768; checked at 375.
+  Lint, typecheck and build pass.
+- 2026-11-30: each hero card now has a one-line description under its title (`hero.points` in `site.ts`). One line
+  at 1440×900, 1366×768 and 1280×720; hero still one screen at 1440×900 and 1366×768; 2 lines per card at 375, no
+  horizontal scroll. Lint, typecheck and build pass.
+- 2026-11-30: "How Ezina works" redesigned as buyer/farmer journeys: segmented toggle, 4-step timeline with a line that
+  fills on scroll-in and on tab change, a vertical timeline on phones and 2×2 on tablets. Deep link
+  `/#how-it-works?tab=farmers`. Tested at 1440×900 and 1366×768 (section 559px, one screen), 768 and 375: Explore Ezina,
+  the nav link and both deep-link forms land on the section; tab click and arrow keys; reduced motion shows the final
+  state; no-JS HTML has both journeys; axe clean; no horizontal scroll. Lint, typecheck and build pass.
+- 2026-11-30: "How Ezina works" eyebrow fixed (the component didn't pass `eyebrow` and forced `center`); header now
+  left-aligned (eyebrow → "Smarter information. Better decisions." → intro → toggle). New shared `SectionHeader`
+  used by every home section (old `SectionHeading` removed; the three stepper sections use `size="compact"`); only the
+  closing CTA stays centred. Checked at 1440×900, 1366×768, 768, 375×812 and 375×667: identical eyebrow styles,
+  How it works 621px (fits), stepper sections still one screen, axe clean, no horizontal scroll. Build passes.
+- 2026-11-30: all external links (WhatsApp, LinkedIn, X: header, hero, audience card, How it works note, pricing
+  card, closing, footer, floating button, contact page) now open in a new tab via a shared `ExternalLink` with a
+  screen-reader "(opens in a new tab)". Checked on / and /contact: every external link has target=_blank and
+  rel="noopener noreferrer", no internal link does, clicking "Chat on WhatsApp →" opens a new tab; axe clean; build passes.
+- 2026-11-30: "Validation story" removed from the home page and its content from `site.ts` (code kept unused, with a
+  "Not in use" comment and a README note; it now takes content as a prop). No links pointed to it. Backgrounds
+  alternate cleanly; checked at 375 and 1440; axe clean; build passes. The real "Early validation: 24 farmers" line
+  was only shown there, so it is no longer on the site.
+- 2026-11-30: "What buyers receive" stepper replaced by a static "Verification" section (`#verification`): example
+  opportunity + example verification report cards (wording from the live www.ezina.ai cards), a drawn "Evidence →"
+  connector on desktop and a "See verification report" link on phones. Fits one screen at 1440×900 and 1366×768
+  (673px); checked at 768 and 375; links from the buyers card and How it works land on it; reduced motion shows the
+  final state; axe clean; build passes.
+- 2026-11-30: WhatsApp demo: new header and step titles, per-step floating cards beside (never over) the phone, a
+  buyers line, faster chat on a `chatTiming` config with a single timer registry (cleared on step change, click and
+  scroll-out), countdown after the last message, 10 s hold after a click. Timelines measured in the browser (first
+  message ~100 ms after a step starts; step 1 → Ezina's reply ~3.8 s instead of ~6.3 s). Fits one screen at 1440×900,
+  1366×768, 1280×800, 768×1024, 375×812 and 375×667; reduced motion and keyboard checked; axe clean; build passes.
+- 2026-11-30: header nav is now How it works · Verification · Pricing · FAQ · About (footer and mobile menu follow),
+  with a scroll-spy highlight. Every link lands 73px below the top (under the sticky header), also from /contact;
+  nothing is highlighted over the hero; mobile menu closes after a tap; axe clean; build passes.
+- 2026-11-30: About section: mission header + "Meet the founders" sub-section; founders' LinkedIn URLs added (3
+  `[TODO]` placeholders closed). Checked at 375 and 1440: nav/menu "About" lands on it and is highlighted, heading
+  order H2 → H3 → H4, links open in a new tab with labels; axe clean; build passes.
+- 2026-11-30: /contact restyled from dark navy to the light home-page style (cream page, white cards, navy text,
+  orange primary button). Checked at 375 and 1440 in idle, error and success states; axe clean (incl. contrast);
+  build passes.
 
 ## Known issues / not verified
+- /contact (pre-existing, found 2026-11-30): when a field shows its error on blur, the "Send message" button moves
+  down ~42px. A click on Send that also blurs that field can land on empty space, so the first click does nothing.
 
 - **Not yet verified live:** PostgreSQL (Neon/Supabase) behaviour incl. `pg_advisory_xact_lock` and PgBouncer; the S3
   storage backend; template messages outside the 24h window (test number only offers `hello_world`); the full

@@ -29,7 +29,7 @@ on the Python backend (`ezina-connect/`) or anything else in this repository.
 
 ```bash
 pnpm install       # install everything
-pnpm dev           # http://localhost:3000
+pnpm dev           # http://localhost:3000 # npx pnpm@10.34.9 dev
 pnpm build         # static export to apps/web/out
 pnpm start         # serve apps/web/out locally to check the export
 pnpm lint          # ESLint across the workspace
@@ -66,11 +66,19 @@ export const getStartedUrl: string | null = null; // e.g. `${links.appUrl}${link
 export const loginUrl: string | null = null;      // e.g. `${links.appUrl}${links.loginPath}`
 ```
 
-- `getStartedUrl: null`: every "Get Started" (header, hero, audience cards, closing) is a disabled button with a
-  "Coming soon" badge. It has no link and can't be focused. Set a URL and they all become normal links.
+- `getStartedUrl` is not used by any button right now. The hero and closing buttons are "Explore Ezina"
+  (`exploreEzina` in `site.ts`), which scroll to "How Ezina works". When the app launches, set `getStartedUrl` and
+  render `components/GetStarted.tsx` (or point `exploreEzina.href` at the app) where a Get Started is wanted.
 - `loginUrl: null`: "Log in" is hidden in the header and mobile menu.
 
 Rebuild and redeploy after changing them.
+
+## Unused: Validation story
+
+The "Validation story" section (`components/home/ValidationStory.tsx` + `StoryShowcase.tsx`) was removed from the
+home page on 2026-11-30 because it used an illustrative scenario, not a real case. The code is kept but not used.
+Re-enable it when there is a real case study: add the content in the `ValidationStoryContent` shape (defined in
+`StoryShowcase.tsx`) to `content/site.ts`, then render `<ValidationStory content={...} />` in `app/page.tsx`.
 
 ## Stats strip
 

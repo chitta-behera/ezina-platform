@@ -3,8 +3,9 @@ import { cn } from "@ezina/ui";
 import { earns } from "@/content/site";
 import { PlanHighlighter } from "../PlanHighlighter";
 import { Reveal } from "../Reveal";
-import { SectionHeading } from "../SectionHeading";
+import { SectionHeader } from "../SectionHeader";
 import { ChatIcon, CheckIcon, NoCutIcon } from "../icons";
+import { ExternalLink } from "../ExternalLink";
 
 /**
  * "How Ezina earns" (#pricing): pricing-style cards with no prices and no Get Started.
@@ -14,7 +15,7 @@ export function Earns() {
   return (
     <section id={earns.id} aria-labelledby="earns-heading" className="border-y border-line bg-paper py-14 sm:py-20">
       <div className="container-page">
-        <SectionHeading id="earns-heading" eyebrow={earns.eyebrow} heading={earns.heading} intro={earns.intro} />
+        <SectionHeader id="earns-heading" eyebrow={earns.eyebrow} title={earns.heading} subtitle={earns.intro} />
 
         <Reveal as="ul" className="mt-10 grid gap-5 lg:grid-cols-3 lg:items-stretch">
           {earns.cards.map((card, i) => {
@@ -57,9 +58,9 @@ export function Earns() {
                         </li>
                       ))}
                     </ul>
-                    <a
+                    <ExternalLink
+                      external={card.cta.external ?? false}
                       href={card.cta.href}
-                      {...(card.cta.external ? { rel: "noopener" } : {})}
                       className={cn(
                         "mt-7 inline-flex items-center justify-center rounded-[var(--radius-btn)] border-2 px-5 py-2.5 text-[15.5px] font-semibold no-underline transition-colors",
                         emphasised
@@ -68,7 +69,7 @@ export function Earns() {
                       )}
                     >
                       {card.cta.label}
-                    </a>
+                    </ExternalLink>
                   </div>
                 </article>
               </li>

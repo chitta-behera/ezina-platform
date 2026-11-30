@@ -17,7 +17,8 @@ export function PhoneFrame({ children, className }: { children: ReactNode; class
       className={cn(
         // Max 678px (owner: version B + another 10%), capped by the viewport so the section fits one screen.
         // Tablets (md) get their own cap: heading and intro sit above the phone there. Width follows the 9:18 ratio.
-        "relative aspect-[9/18] h-[min(678px,82svh,calc(100svh_-_254px))] rounded-[40px] bg-[#16191d] p-[6px] md:h-[min(678px,calc(100svh_-_386px))] lg:h-[min(678px,calc(100svh_-_168px))]",
+        // The offsets leave room for the two lines under the phone (example label + buyers line).
+        "relative aspect-[9/18] h-[min(678px,82svh,calc(100svh_-_300px))] rounded-[40px] bg-[#16191d] p-[6px] md:h-[min(678px,calc(100svh_-_440px))] lg:h-[min(678px,calc(100svh_-_204px))]",
         "shadow-[0_50px_80px_-30px_rgb(8_22_39/0.55),0_20px_40px_-20px_rgb(8_22_39/0.35),inset_0_0_0_1.5px_rgb(255_255_255/0.08)]",
         className,
       )}

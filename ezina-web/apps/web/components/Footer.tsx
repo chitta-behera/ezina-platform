@@ -1,6 +1,7 @@
 import { Logo } from "@ezina/ui";
 import { footer, header, links, nav } from "@/content/site";
 import { FloatingWhatsApp } from "./FloatingWhatsApp";
+import { ExternalLink } from "./ExternalLink";
 
 const linkCls = "text-[#dde4ec] no-underline hover:text-white hover:underline";
 
@@ -25,9 +26,9 @@ export function Footer() {
                 </li>
               ))}
               <li>
-                <a href={links.whatsappUrl} rel="noopener" className={linkCls}>
+                <ExternalLink href={links.whatsappUrl} className={linkCls}>
                   {header.farmersLink}
-                </a>
+                </ExternalLink>
               </li>
             </ul>
           </nav>
@@ -40,14 +41,14 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <a href={links.linkedin} rel="noopener" className={linkCls}>
+                <ExternalLink href={links.linkedin} className={linkCls}>
                   LinkedIn
-                </a>
+                </ExternalLink>
               </li>
               <li>
-                <a href={links.x} rel="noopener" className={linkCls}>
+                <ExternalLink href={links.x} className={linkCls}>
                   X ({links.xHandle})
-                </a>
+                </ExternalLink>
               </li>
               {footer.legal.map((l) => (
                 <li key={l.href}>

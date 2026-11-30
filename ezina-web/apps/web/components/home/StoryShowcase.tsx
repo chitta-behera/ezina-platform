@@ -1,20 +1,64 @@
 "use client";
+// Not in use. Re-enable when we have a real case study.
 
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@ezina/ui";
-import { validationStory as vs } from "@/content/site";
 import { StepTabs } from "../StepTabs";
 import { useStepper } from "../useStepper";
+import { SectionHeader } from "../SectionHeader";
 
-const steps = vs.steps;
+/**
+ * Content shape for the validation story (it used to be `validationStory` in content/site.ts; removed 2026-11-30).
+ * Pass a real case study in this shape to re-enable the section.
+ */
+export type ValidationStoryContent = {
+  eyebrow: string;
+  heading: string;
+  badge: string;
+  intro: string;
+  stepsLabel: string;
+  steps: { title: string; body: string }[];
+  challenge: {
+    kicker: string;
+    farmer: string;
+    location: string;
+    crop: string;
+    cropDetail: string;
+    problemsTitle: string;
+    problems: string[];
+    brokerTag: string;
+  };
+  did: {
+    kicker: string;
+    title: string;
+    actions: Array<{ icon: "price" | "shield" | "list" | "link"; title: string; body: string; chip?: string }>;
+  };
+  outcome: {
+    kicker: string;
+    title: string;
+    compareTitle: string;
+    bars: { label: string; value: number; display: string }[];
+    notes: { label: string; text: string }[];
+    recorded: string;
+    recordedBody: string;
+  };
+  /** Disclaimer under the card (e.g. "This scenario shows how Ezina works…"). */
+  note: string;
+  /** Real validation evidence line under the steps. */
+  evidence: string;
+};
+
+type CardProps = { vs: ValidationStoryContent };
+
 const STEP_MS = 6000;
 
 /**
- * Validation story stepper: an illustrative scenario (labelled), card on the RIGHT so the three stepper sections
- * alternate (WhatsApp demo: right, What buyers receive: left, Validation story: right).
+ * Validation story stepper (not in use): a scenario as a stepper, card on the RIGHT (the section before it, What buyers
+ * receive, has its card on the left).
  * Same behaviour as the other steppers (shared useStepper + StepTabs); every card is in the static HTML.
  */
-export function StoryShowcase() {
+export function StoryShowcase({ content: vs }: { content: ValidationStoryContent }) {
+  const steps = vs.steps;
   const { step, select, runKey, animate, progress, containerProps, touchProps } = useStepper({
     count: steps.length,
     durationMs: STEP_MS,
@@ -26,18 +70,19 @@ export function StoryShowcase() {
       {...containerProps}
       className="grid w-full items-center gap-x-16 gap-y-3 [grid-template-areas:'head'_'card'_'steps'_'evidence'] sm:gap-y-6 lg:grid-cols-[0.92fr_1.08fr] lg:grid-rows-[auto_auto_auto] lg:gap-y-6 lg:[grid-template-areas:'head_card'_'steps_card'_'evidence_card']"
     >
-      <div className="max-w-xl [grid-area:head] lg:self-end">
-        <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mb-2.5">
-          <p className="text-[12px] font-bold uppercase tracking-[0.16em] text-orange-ink sm:text-[13px]">{vs.eyebrow}</p>
+      <SectionHeader
+        id="story-heading"
+        size="compact"
+        eyebrow={vs.eyebrow}
+        title={vs.heading}
+        subtitle={vs.intro}
+        badge={
           <span className="rounded-full border border-dashed border-warn bg-warn-wash/60 px-2.5 py-0.5 text-[11.5px] font-bold text-warn">
             {vs.badge}
           </span>
-        </div>
-        <h2 id="story-heading" className="font-display text-[22px] font-bold leading-[1.12] tracking-[-0.02em] text-navy-deep sm:text-[32px] lg:text-[36px]">
-          {vs.heading}
-        </h2>
-        <p className="mt-3 hidden text-[15px] leading-relaxed text-muted sm:block lg:text-[16px]">{vs.intro}</p>
-      </div>
+        }
+        className="[grid-area:head] lg:self-end"
+      />
 
       <StepTabs
         steps={steps}
@@ -84,7 +129,7 @@ export function StoryShowcase() {
                 hidden={i !== step}
                 className={cn("flex flex-1 flex-col", i === step && animate && "bx-card-in bx-run")}
               >
-                <Card />
+                <Card vs={vs} />
               </div>
             ))}
           </div>
@@ -118,7 +163,7 @@ function Header({ kicker, title, aside }: { kicker: string; title: ReactNode; as
   );
 }
 
-function ChallengeCard() {
+function ChallengeCard({ vs }: CardProps) {
   const c = vs.challenge;
   return (
     <article aria-label={`${c.kicker}: ${c.farmer}`} className="flex flex-1 flex-col">
@@ -158,7 +203,7 @@ function ChallengeCard() {
   );
 }
 
-function DidCard() {
+function DidCard({ vs }: CardProps) {
   const d = vs.did;
   return (
     <article aria-label={`${d.kicker}: ${d.title}`} className="flex flex-1 flex-col">
@@ -200,7 +245,7 @@ function DidCard() {
   );
 }
 
-function OutcomeCard() {
+function OutcomeCard({ vs }: CardProps) {
   const o = vs.outcome;
   const max = Math.max(...o.bars.map((b) => b.value));
   return (

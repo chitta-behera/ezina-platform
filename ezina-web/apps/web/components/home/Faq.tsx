@@ -1,6 +1,6 @@
 import { faq, isTodo } from "@/content/site";
 import { JsonLd } from "../JsonLd";
-import { SectionHeading } from "../SectionHeading";
+import { SectionHeader } from "../SectionHeader";
 import { PlusIcon } from "../icons";
 
 export function Faq() {
@@ -22,7 +22,7 @@ export function Faq() {
     <section id="faq" aria-labelledby="faq-heading" className="py-16 sm:py-20">
       <JsonLd data={faqLd} />
       <div className="container-page grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
-        <SectionHeading id="faq-heading" eyebrow={faq.eyebrow} heading={faq.heading} />
+        <SectionHeader id="faq-heading" eyebrow={faq.eyebrow} title={faq.heading} />
         <div className="divide-y divide-line rounded-[14px] border border-line bg-paper">
           {faq.items.map((item) => (
             <details key={item.q} className="group px-5 sm:px-6">

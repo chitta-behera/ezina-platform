@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { ButtonLink, Logo } from "@ezina/ui";
-import { contactHref, header, links, loginUrl, nav } from "@/content/site";
+import { contactHref, header, links, loginUrl } from "@/content/site";
 import { MobileMenu } from "./MobileMenu";
+import { ExternalLink } from "./ExternalLink";
+import { NavLinks } from "./NavLinks";
 
 export function Header() {
   return (
@@ -16,27 +18,17 @@ export function Header() {
 
         <nav aria-label="Main" className="hidden lg:block">
           <ul className="flex items-center gap-7 text-[15px] font-medium">
-            {nav.map((item) => (
-              <li key={item.href}>
-                <a
-                  href={item.href}
-                  className="text-navy no-underline hover:underline hover:decoration-orange hover:decoration-2 hover:underline-offset-4"
-                >
-                  {item.label}
-                </a>
-              </li>
-            ))}
+            <NavLinks variant="desktop" />
           </ul>
         </nav>
 
         <div className="flex items-center gap-3 sm:gap-4">
-          <a
+          <ExternalLink
             href={links.whatsappUrl}
-            rel="noopener"
             className="hidden text-[13.5px] font-medium text-muted underline-offset-4 hover:text-navy hover:underline xl:inline"
           >
             {header.farmersLink}
-          </a>
+          </ExternalLink>
           {loginUrl && (
             <a href={loginUrl} className="hidden text-[15px] font-semibold text-navy hover:underline sm:inline">
               {header.login}
@@ -49,16 +41,7 @@ export function Header() {
           <MobileMenu label={header.menu}>
             <nav aria-label="Mobile" className="container-page py-3">
               <ul className="flex flex-col">
-                {nav.map((item) => (
-                  <li key={item.href}>
-                    <a
-                      href={item.href}
-                      className="block border-b border-line py-3 text-[17px] font-medium text-navy no-underline"
-                    >
-                      {item.label}
-                    </a>
-                  </li>
-                ))}
+                <NavLinks variant="mobile" />
                 {loginUrl && (
                   <li>
                     <a
@@ -70,9 +53,9 @@ export function Header() {
                   </li>
                 )}
                 <li>
-                  <a href={links.whatsappUrl} rel="noopener" className="block py-3 text-[15px] font-medium text-muted">
+                  <ExternalLink href={links.whatsappUrl} className="block py-3 text-[15px] font-medium text-muted">
                     {header.farmersLink}
-                  </a>
+                  </ExternalLink>
                 </li>
                 <li className="pb-2 pt-2">
                   <ButtonLink href={contactHref} size="md" className="w-full">

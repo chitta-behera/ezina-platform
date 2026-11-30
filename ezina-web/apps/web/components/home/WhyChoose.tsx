@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { whyChoose } from "@/content/site";
 import { Reveal } from "../Reveal";
-import { SectionHeading } from "../SectionHeading";
+import { SectionHeader } from "../SectionHeader";
 import { whyIcons } from "../icons";
 
 /**
@@ -12,7 +12,7 @@ export function WhyChoose() {
   return (
     <section aria-labelledby="why-heading" className="py-8 sm:py-16">
       <div className="container-page">
-        <SectionHeading id="why-heading" eyebrow={whyChoose.eyebrow} heading={whyChoose.heading} intro={whyChoose.intro} />
+        <SectionHeader id="why-heading" eyebrow={whyChoose.eyebrow} title={whyChoose.heading} subtitle={whyChoose.intro} />
         <Reveal as="ul" className="mt-5 grid gap-2.5 sm:mt-8 sm:grid-cols-2 sm:gap-4 lg:grid-cols-6 xl:grid-cols-5">
           {whyChoose.items.map((item, i) => {
             const Icon = whyIcons[item.icon];

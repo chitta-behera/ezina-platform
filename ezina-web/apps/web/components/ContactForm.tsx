@@ -118,17 +118,17 @@ export function ContactForm() {
 
   if (state === "success") {
     return (
-      <div role="status" className="flex flex-col items-center rounded-[28px] border border-navy-line bg-navy-card px-6 py-12 text-center sm:py-16">
+      <div role="status" className="flex flex-col items-center rounded-[28px] border border-line bg-paper px-6 py-12 text-center shadow-[0_20px_50px_-30px_rgb(12_30_52/0.35)] sm:py-16">
         <span className="contact-check grid h-20 w-20 place-items-center rounded-full bg-ok text-white shadow-[0_0_0_10px_rgb(30_122_70/0.18)]">
           <svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
             <path className="contact-check-path" d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>
         </span>
-        <p className="mt-6 text-[12.5px] font-bold uppercase tracking-[0.18em] text-[#8fd4ac]">{c.success.label}</p>
-        <h2 ref={successRef} tabIndex={-1} className="mt-2 font-display text-[24px] font-bold text-white outline-none sm:text-[28px]">
+        <p className="mt-6 text-[12.5px] font-bold uppercase tracking-[0.18em] text-ok">{c.success.label}</p>
+        <h2 ref={successRef} tabIndex={-1} className="mt-2 font-display text-[24px] font-bold text-navy-deep outline-none sm:text-[28px]">
           {c.success.heading}
         </h2>
-        <button type="button" onClick={reset} className="mt-6 text-[15.5px] font-semibold text-orange-soft underline underline-offset-4 hover:text-white">
+        <button type="button" onClick={reset} className="mt-6 text-[15.5px] font-semibold text-orange-ink underline underline-offset-4 hover:text-orange-stronger">
           {c.success.again}
         </button>
       </div>
@@ -158,7 +158,7 @@ export function ContactForm() {
       </div>
 
       {state === "error" && (
-        <p id="contact-error" role="alert" className="mt-6 flex gap-2.5 rounded-[16px] border border-[#ff9a7a]/50 bg-[#ff9a7a]/10 px-4 py-3 text-[15px] font-semibold text-[#ffc7b6]">
+        <p id="contact-error" role="alert" className="mt-6 flex gap-2.5 rounded-[16px] border border-[#b42318]/40 bg-[#fdeceb] px-4 py-3 text-[15px] font-semibold text-[#b42318]">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="mt-0.5 shrink-0">
             <circle cx="12" cy="12" r="9" />
             <path d="M12 7.5v5.5M12 16.5v.01" />
@@ -167,7 +167,7 @@ export function ContactForm() {
         </p>
       )}
       {attempted && state !== "error" && ORDER.some((n) => errorFor(n)) && (
-        <p className="mt-5 text-[14.5px] font-semibold text-[#ffc7b6]">{c.errors.summary}</p>
+        <p className="mt-5 text-[14.5px] font-semibold text-[#b42318]">{c.errors.summary}</p>
       )}
 
       <div className="mt-8 flex flex-col items-center gap-4">
@@ -176,16 +176,16 @@ export function ContactForm() {
           disabled={sending}
           aria-disabled={sending}
           className={cn(
-            "inline-flex h-14 min-w-[220px] items-center justify-center gap-3 rounded-full border-2 border-white px-8 text-[18px] font-semibold text-white transition-colors",
-            "hover:border-orange-strong hover:bg-orange-strong focus-visible:outline-offset-4 disabled:cursor-wait disabled:opacity-80",
+            "inline-flex h-14 min-w-[220px] items-center justify-center gap-3 rounded-full border-2 border-orange-strong bg-orange-strong px-8 text-[18px] font-semibold text-white transition-colors",
+            "hover:border-orange-stronger hover:bg-orange-stronger focus-visible:outline-offset-4 disabled:cursor-wait disabled:opacity-80",
           )}
         >
           {sending && <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
           {sending ? c.sending : c.submit}
         </button>
-        <p className="text-[13.5px] text-[#a9b6c4]">
+        <p className="text-[13.5px] text-muted">
           {c.privacyNote}{" "}
-          <a href="/privacy" className="text-[#dde4ec] underline underline-offset-2 hover:text-white">
+          <a href="/privacy" className="text-navy underline underline-offset-2 hover:text-orange-ink">
             {c.privacyLink}
           </a>
         </p>
@@ -215,9 +215,9 @@ export function ContactForm() {
     const optional = "optional" in f ? f.optional : undefined;
     const describedBy = [err ? `${id}-error` : null, name === "message" ? `${id}-count` : null].filter(Boolean).join(" ") || undefined;
     const base = cn(
-      "block w-full border bg-[#0a1a2d] px-6 text-[15.5px] text-white placeholder:text-[#8597aa] transition-colors",
-      "focus:border-orange-soft focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-soft",
-      err ? "border-[#ff9a7a]" : "border-navy-line hover:border-[#2d5779]",
+      "block w-full border bg-paper px-6 text-[15.5px] text-ink placeholder:text-[#7a838d] transition-colors",
+      "focus:border-orange-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-strong",
+      err ? "border-[#b42318]" : "border-[#8f897c] hover:border-navy",
     );
     const common = {
       id,
@@ -234,9 +234,9 @@ export function ContactForm() {
     };
     return (
       <div key={name} className={cn(wide && "sm:col-span-2")}>
-        <label htmlFor={id} className="mb-2 flex items-baseline justify-between gap-3 pl-6 text-[13.5px] font-semibold text-[#c3cedb]">
+        <label htmlFor={id} className="mb-2 flex items-baseline justify-between gap-3 pl-6 text-[13.5px] font-semibold text-navy">
           <span>{f.label}</span>
-          {optional && <span className="pr-6 text-[12.5px] font-normal text-[#8597aa]">{optional}</span>}
+          {optional && <span className="pr-6 text-[12.5px] font-normal text-muted">{optional}</span>}
         </label>
         {multiline ? (
           <textarea
@@ -261,11 +261,11 @@ export function ContactForm() {
           />
         )}
         <div className="mt-1.5 flex justify-between gap-3 px-6 text-[13px]">
-          <span id={`${id}-error`} className="font-semibold text-[#ffb59f]">
+          <span id={`${id}-error`} className="font-semibold text-[#b42318]">
             {err}
           </span>
           {name === "message" && (
-            <span id={`${id}-count`} className={cn("shrink-0 tabular-nums", msgLen > c.messageMax || (msgLen > 0 && msgLen < c.messageMin) ? "text-[#ffb59f]" : "text-[#8597aa]")}>
+            <span id={`${id}-count`} className={cn("shrink-0 tabular-nums", msgLen > c.messageMax || (msgLen > 0 && msgLen < c.messageMin) ? "text-[#b42318]" : "text-muted")}>
               {msgLen} / {c.messageMax}
               <span className="sr-only"> characters (minimum {c.messageMin})</span>
             </span>

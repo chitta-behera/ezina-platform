@@ -3,7 +3,6 @@ import { Audiences } from "@/components/home/Audiences";
 import { HowItWorks } from "@/components/home/HowItWorks";
 import { WhatsAppDemo } from "@/components/home/WhatsAppDemo";
 import { VerifiedExample } from "@/components/home/VerifiedExample";
-import { ValidationStory } from "@/components/home/ValidationStory";
 import { WhyChoose } from "@/components/home/WhyChoose";
 import { Earns } from "@/components/home/Earns";
 import { Faq } from "@/components/home/Faq";
@@ -18,7 +17,6 @@ export default function HomePage() {
       <HowItWorks />
       <WhatsAppDemo />
       <VerifiedExample />
-      <ValidationStory />
       <WhyChoose />
       <Earns />
       <Faq />

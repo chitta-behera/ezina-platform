@@ -1,5 +1,6 @@
 import { floatingWhatsApp, links } from "@/content/site";
 import { ChatIcon } from "./icons";
+import { ExternalLink } from "./ExternalLink";
 
 /**
  * Small farmer WhatsApp shortcut, mobile only. Pure link, no JavaScript of its own.
@@ -8,14 +9,13 @@ import { ChatIcon } from "./icons";
  */
 export function FloatingWhatsApp() {
   return (
-    <a
+    <ExternalLink
       href={links.whatsappUrl}
-      rel="noopener"
       aria-label={floatingWhatsApp.label}
       className="floating-wa fixed bottom-4 right-4 z-30 inline-flex items-center gap-1.5 rounded-full bg-[#0b6e4f] py-2 pl-2.5 pr-3.5 text-[13.5px] font-semibold text-white no-underline shadow-[0_6px_18px_rgba(0,0,0,0.25)] md:hidden"
     >
       <ChatIcon size={18} />
       <span aria-hidden="true">{floatingWhatsApp.short}</span>
-    </a>
+    </ExternalLink>
   );
 }

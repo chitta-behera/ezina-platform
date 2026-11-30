@@ -85,7 +85,7 @@ proof that the product works, but not as the main readers.
 5. **What buyers receive**: the original example verification report (ABC Fresh Produce Ltd) and example opportunity
    (Fresh Tomatoes, 2,000 kg, Kweneng), keeping "Example only" / "Not a live offer" labels and the
    checked / confirmed / uncertain breakdown.
-6. **Validation story "From a Farmer's Need to a Verified Opportunity"**: The Challenge, What Ezina Did (verified the
+6. *(Removed 2026-11-30, see decisions.)* **Validation story "From a Farmer's Need to a Verified Opportunity"**: The Challenge, What Ezina Did (verified the
    buyer, checked the requirements, matched available supply), The Outcome (including challenges and uncertainties).
    Specifics are `[TODO: real details]`; never invent results. Below: 24 farmers (4 in-depth interviews in Botswana and
    South Africa, 20 questionnaires in Sinda, Zambia).
@@ -211,8 +211,8 @@ Before a larger build or redesign, show the outline and the colour/typography di
     are **example figures requested by the owner**, labelled under the phone "Example conversation · example figures".
     They are not market data. Replace them if Ezina publishes real references.
 - **Why choose Ezina + How Ezina earns (owner request, overrides the earlier "merge/remove Why choose"):**
-  - Order: … → Validation story → Why choose Ezina → How Ezina earns (`#pricing`) → FAQ → Founders → Closing. The header
-    nav (and mobile menu and footer, which share `nav`) has a "Pricing" link to `/#pricing`.
+  - Order: … → What buyers receive → Why choose Ezina → How Ezina earns (`#pricing`) → FAQ → Founders → Closing. The header
+    nav (and mobile menu and footer, which share `nav`) has a "Pricing" link to `/#pricing`. *(Nav updated 2026-11-30, see below.)*
   - Why choose: the 5 titles come from the original site, which had no descriptions; the one-liners are drawn from
     the site's own copy. The original intro "More than a marketplace." is left out (Ezina is not a marketplace); its
     second sentence is used. Layout: 1 column of compact rows on phones, 2 from `sm`, 3 + 2 centred from `lg`, 5 in a
@@ -293,6 +293,87 @@ Before a larger build or redesign, show the outline and the colour/typography di
 - **Header action (owner request):** the header shows a primary "Talk to us" button (`header.talkToUs` → `contactHref`)
   instead of "Get Started", plus one at the bottom of the mobile menu. Get Started / Coming soon is hidden in the header
   only (still in the hero and closing CTA); `getStartedUrl` is unchanged, so it can return when the app launches.
+- **Hero and closing button "Explore Ezina" (owner request, 2026-11-30):** "Get Started" / "Coming soon" is replaced in
+  the hero and the closing section by a working primary orange "Explore Ezina" button (`exploreEzina` in `site.ts`)
+  that smooth-scrolls to `#how-it-works` (global `scroll-behavior: smooth`, off under reduced motion, and
+  `scroll-margin-top: 73px` for the sticky header). No Get Started is shown anywhere now; `getStartedUrl`,
+  `links.appUrl` and `components/GetStarted.tsx` are kept for the app launch. Hero sub-heading: "Verified farmer
+  supply, market intelligence and trusted connections for buyers, processors and institutions." The three glass cards
+  (`hero.points`: `{ icon, title, description }`) are: Verified sellers & suppliers / "AI-assisted identity and
+  business checks." (shield), Crop & land validation / "Satellite imagery and AI photo checks." (sprout), Market
+  prices with sources / "Every price shows where it came from." (chart). Description is 14px, `white/80`, directly
+  under the title; the icon aligns with the title (`items-start`). To keep descriptions on one line on desktop the
+  right column is a little wider (`1.4fr_0.8fr`, cards max 380px); they wrap to 2 lines on phones and at 1024px.
+- **"How Ezina works" redesign (owner request, 2026-11-30):** heading "How Ezina works", subtext "Simple steps for
+  both sides of the trade." (no eyebrow), a segmented toggle (For buyers default / For farmers) with a sliding
+  orange-strong indicator, and a card-free 4-step timeline per journey: soft orange circles with an icon and a
+  number badge, title, one-line description, connected by a line. Desktop 4 in a row, `sm`–`lg` 2×2 (lines 1→2 and
+  3→4 only), phones a vertical timeline. Content: `howItWorks.journeys` in `site.ts` (`{ id, label, steps, note }`);
+  buyers end with "See an example validation report →" (`#what-buyers-receive`), farmers with "Farmers use Ezina on
+  WhatsApp. Chat with Ezina →" (`whatsappUrl`). `components/home/JourneyTabs.tsx` (client) renders both journeys in
+  the static HTML (inactive one `hidden`); tabs are `role="tab"` buttons with `aria-selected`, arrow keys/Home/End
+  switch; steps are an `<ol>`. Animation (`hw-*` in `globals.css`): on scroll into view and on every tab change the
+  steps fade up 80 ms apart, the line fills segment by segment and each circle lights up as it is reached; hover fills
+  a circle. Reduced motion or no JS: final state, nothing hidden. Deep links: `/#how-it-works?tab=farmers` and
+  `/?tab=farmers#how-it-works` open the farmer tab and scroll to the section. The section is 559px tall on desktop.
+- **Shared section header (2026-11-30):** `components/SectionHeader.tsx` (`eyebrow`, `title`, `subtitle`,
+  `align` = "left" by default, `size` = "default" | "compact", `onDark`, `badge`) replaces `SectionHeading` and the
+  hand-written headers in the three stepper sections. Every home section header is left-aligned with the same eyebrow
+  (13px, bold, uppercase, 0.16em, `orange-ink`). `compact` (WhatsApp demo, What buyers receive, Validation story)
+  keeps those sections on one screen: 24/32/38px heading, tighter phone spacing, subtitle hidden on phones. Only the
+  closing CTA ("Let's grow…") stays centred, by design. "How Ezina works" now uses the content file's eyebrow,
+  heading and intro (eyebrow "How Ezina works", H2 "Smarter information. Better decisions."), with the journey toggle
+  and the note under the steps left-aligned.
+- **External links open in a new tab (2026-11-30):** every link that leaves the site (WhatsApp, LinkedIn, X) goes
+  through `components/ExternalLink.tsx`: `target="_blank" rel="noopener noreferrer"` and a screen-reader note
+  `a11y.newTab` ("(opens in a new tab)", in `site.ts`; appended to `aria-label` when there is one). Content-driven
+  CTAs pass `external` explicitly (`cta.external ?? false`), so internal links stay in the same tab.
+- **Validation story removed (owner request, 2026-11-30):** the section is off the home page and its content
+  (`validationStory`, including the "Early validation: 24 farmers…" line) is out of `site.ts`. The component code is
+  kept unused (`ValidationStory.tsx`, `StoryShowcase.tsx`, marked "Not in use. Re-enable when we have a real case
+  study."); it now takes its content as a prop (`ValidationStoryContent` type), so it compiles without content. No
+  nav link or anchor pointed to `#validation-story`. Home order: Hero → What is Ezina for? → How Ezina works → How
+  farmers use Ezina → What buyers receive → Why choose Ezina → How Ezina earns → FAQ → About → Closing; backgrounds now
+  alternate cleanly (previously Validation story and Why choose were two cream sections in a row).
+- **Verification section (owner request, 2026-11-30):** "What buyers receive" stepper replaced by a static section
+  `#verification` (eyebrow "Verification", H2 "Every opportunity comes with evidence", subtext "What was checked, what
+  was confirmed, and what is still uncertain."). Two document-style cards (white, rounded-2xl, layered shadow, orange
+  top bar, uppercase label + badge): "Example opportunity" / Not a live offer (Fresh Tomatoes Available, 2,000 kg,
+  Kweneng; Buyer identity Confirmed, Offer assessment Price needs review; What Ezina checked / What remains uncertain)
+  and "Example verification report" / Example only (ABC Fresh Produce Ltd: 5 status rows + 2 notes). Card wording is
+  copied from the live www.ezina.ai cards (fetched 2026-11-30) where it differed from the brief. Desktop: an orange
+  curve from the "Buyer identity · Confirmed" row to the report header, labelled "Evidence →" (measured in JS, redrawn
+  on resize, decorative). Below `lg`: stacked, with a "↓ See verification report" link to `#verification-report`.
+  Chips always show their word (+ icon). Entrance: rows fade in 70 ms apart, check marks draw, the curve draws left
+  to right; none under reduced motion or without JS. Content: `verification` in `site.ts`; components
+  `VerifiedExample.tsx` + `EvidenceCards.tsx`; `BuyersShowcase.tsx` and the stepper content removed. Links updated
+  to `#verification` (buyers audience card, How it works buyer note). 673px tall: fits 1440×900 and 1366×768.
+- **WhatsApp demo refresh (owner request, 2026-11-30):** header "On WhatsApp" / "See Ezina in action" / new subtext;
+  step titles Ask / Details / Price reference / Next step; a muted buyers line under the phone. Floating cards show
+  only the active step's (none, Location received, price + Uncertain, Buyer verified + Matching buyers), stacked in two
+  slots to the right of the phone, outside it; shown at `md` (768–1023) and `xl` (≥1280), hidden on phones and at
+  1024–1279 where there is no room. Step tabs: the number badge is `aria-hidden` and screen readers hear "Step 1: Ask.
+  …" (`a11y.step`). Timing lives in `chatTiming` (site.ts); the engine keeps every timeout in one registry, cleared on
+  step change, click and scroll-out. Auto-advance counts down (progress bar) only after the last message; clicks play
+  faster and hold 10 s; keyboard focus and hover pause; leaving the screen mid-step finishes the step and pauses the
+  countdown. Reduced motion: instant messages, no auto-advance. Phone heights were reduced slightly for the extra line
+  (lg 100svh−204px, md −440px, phones −300px).
+- **Header nav (owner request, 2026-11-30):** How it works · Verification · Pricing · FAQ · About (`nav` in
+  `site.ts`, shared by the desktop nav, the mobile menu and the footer). "For Buyers" (#buyers) and "For Partners"
+  (#partners) removed; nothing else linked to those anchors (the audience cards keep their ids). "Farmers: WhatsApp"
+  and "Talk to us" unchanged. Scroll-spy (`components/NavLinks.tsx`, IntersectionObserver): the nav section whose
+  area crosses a band from just under the header to 35% down the screen is shown in `orange-ink` with a 1.5px orange
+  underline and `aria-current="location"`; nothing is active over the hero, sections not in the nav, or other pages.
+- **About section (owner request, 2026-11-30):** `#about` now opens with the mission: eyebrow "About Ezina", H2
+  "Making agricultural trade transparent and reliable" and a paragraph (max 720px wide), then an H3 "Meet the founders"
+  with a one-line intro and the unchanged founder cards (names are H4). Old "The founders" heading and "Built across…"
+  line removed. LinkedIn URLs set for all three founders (placeholders gone); each link shows a LinkedIn icon +
+  "LinkedIn", opens in a new tab and is labelled "<name> on LinkedIn (opens in a new tab)".
+- **/contact made light (owner request, 2026-11-30):** the page now matches the home page: cream background with a
+  faint orange glow, navy heading, muted intro, the aside as a white card (`border-line`, soft shadow), white pill
+  fields with a `#8f897c` border (≥3:1 non-text contrast) and an orange focus ring, a filled orange-strong "Send
+  message" pill, errors in `#b42318` (AA on white/cream), and a white success card. Layout, fields, validation and
+  submit logic unchanged. The footer stays navy.
 - **JavaScript:** small client components only (mobile menu close, stat count-up, WhatsApp demo). Everything else is
   server-rendered HTML.
 - **Legal copy** lives in `site.ts` (`legal.privacy`, `legal.terms`); it names Meta/WhatsApp, hosting/database and an

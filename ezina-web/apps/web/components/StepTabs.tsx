@@ -2,6 +2,7 @@
 
 import { useRef, type KeyboardEvent } from "react";
 import { cn } from "@ezina/ui";
+import { a11y } from "@/content/site";
 
 export type StepTabItem = { title: string; body: string };
 
@@ -90,14 +91,16 @@ export function StepTabs({ steps, active, onSelect, idPrefix, panelId, label, cl
                 on ? "bg-orange-strong" : "bg-line",
               )}
             />
+            {/* Number badge, title and description are separate elements; screen readers hear "Step 1: Ask. …" */}
             <span
+              aria-hidden="true"
               className={cn(
                 "grid h-8 w-8 shrink-0 place-items-center rounded-full text-[13px] font-bold transition-colors duration-300 sm:h-6 sm:w-6 sm:text-[12px] lg:h-7 lg:w-7",
                 on ? "bg-navy-deep text-white" : "bg-line text-navy",
               )}
             >
               {i + 1}
-            </span>
+            </span>{" "}
             <span className={cn("min-w-0", on ? "block" : "sr-only sm:not-sr-only sm:block")}>
               <span
                 className={cn(
@@ -105,8 +108,12 @@ export function StepTabs({ steps, active, onSelect, idPrefix, panelId, label, cl
                   on ? "font-bold" : "font-semibold",
                 )}
               >
+                <span className="sr-only">
+                  {a11y.step} {i + 1}:{" "}
+                </span>
                 {s.title}
               </span>
+              <span className="sr-only">. </span>
               <span className="mt-0.5 hidden truncate text-[14px] leading-snug text-muted lg:block">{s.body}</span>
             </span>
 

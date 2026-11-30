@@ -25,13 +25,20 @@ export const links = {
   xHandle: "@Ezina_AI",
 };
 
+/** Screen-reader text added to links that open in a new tab (WhatsApp, LinkedIn, X). */
+export const a11y = {
+  newTab: "(opens in a new tab)",
+  /** Read before a step number in step lists ("Step 1: Ask"). */
+  step: "Step",
+};
+
 /** Where every "Talk to us" button and link goes (the contact page). */
 export const contactHref = "/contact";
 
 /**
- * Where every "Get Started" button goes (header, hero, audience cards, closing section).
- * null = the app is not ready: the button renders disabled with a "Coming soon" badge and links nowhere.
- * Set a URL (e.g. `${links.appUrl}${links.signupPath}`) and every Get Started becomes a normal link.
+ * Where "Get Started" will go once the app launches (e.g. `${links.appUrl}${links.signupPath}`).
+ * Not used by any button right now: the hero and closing buttons are "Explore Ezina" (see `exploreEzina`), which
+ * scroll to "How Ezina works". Kept, with the GetStarted component, for when the app is live.
  */
 export const getStartedUrl: string | null = null;
 
@@ -41,6 +48,12 @@ export const loginUrl: string | null = null;
 export const getStarted = {
   label: "Get Started",
   comingSoon: "Coming soon",
+};
+
+/** Main button in the hero and the closing section: scrolls to "How Ezina works" on the home page. */
+export const exploreEzina = {
+  label: "Explore Ezina",
+  href: "#how-it-works",
 };
 
 // ---------------------------------------------------------------------------
@@ -61,10 +74,13 @@ export const seo = {
 // Navigation, header, footer
 // ---------------------------------------------------------------------------
 
+/**
+ * Header nav (desktop + mobile menu) and footer nav. Each href must match a home-page section id; the header
+ * highlights the section in view (components/NavLinks.tsx).
+ */
 export const nav = [
-  { label: "For Buyers", href: "/#buyers" },
-  { label: "For Partners", href: "/#partners" },
   { label: "How it works", href: "/#how-it-works" },
+  { label: "Verification", href: "/#verification" },
   { label: "Pricing", href: "/#pricing" },
   { label: "FAQ", href: "/#faq" },
   { label: "About", href: "/#about" },
@@ -106,7 +122,7 @@ export const hero = {
   eyebrow: "AI-Powered Agri Trade",
   /** Short form of "The trust and intelligence infrastructure for agricultural trade." The highlight is coloured. */
   headline: { before: "Trust and ", highlight: "intelligence", after: " for agricultural trade." },
-  subtext: "Verified farmer supply, market intelligence and trusted connections for buyers, processors and institutions.",
+  subtext: "AI-powered validation that helps buyers source with confidence.",
   farmerLink: "Are you a farmer? Chat with Ezina on WhatsApp →",
   /**
    * Background photo (scene-setting only, not an Ezina farm). Free stock, Pexels licence:
@@ -119,11 +135,11 @@ export const hero = {
     wide: "/images/hero-field-1280.webp",
     wide2x: "/images/hero-field-1920.webp",
   },
-  /** Glass cards on the right of the hero (wording from the rest of the site). */
-  cards: [
-    { icon: "shield", title: "Verified buyers & suppliers", body: "Checked against evidence, not claims." },
-    { icon: "track", title: "Market intelligence", body: "Price references with their sources stated." },
-    { icon: "link", title: "Trusted connections", body: "Supply and demand matched into real opportunities." },
+  /** Glass cards on the right of the hero: a title and a one-line description each (owner's wording, 2026-11-30). */
+  points: [
+    { icon: "shield", title: "Verified sellers & suppliers", description: "AI-assisted identity and business checks." },
+    { icon: "sprout", title: "Crop & land validation", description: "Satellite imagery and AI photo checks." },
+    { icon: "chart", title: "Market prices with sources", description: "Every price shows where it came from." },
   ] as const,
 };
 
@@ -163,22 +179,51 @@ export type ChatMessage = {
 };
 
 export type DemoCard = {
-  icon: "check" | "price" | "warn" | "search";
+  icon: "check" | "price" | "warn" | "search" | "pin";
   title: string;
   body: string;
-  /** Index of the first step (0-based) at which the card is shown. */
-  fromStep: number;
-  /** Where it floats around the phone on desktop. */
-  position: "top-left" | "top-right" | "mid-right" | "bottom-left";
+  /** The step (0-based) during which the card is shown. Only the active step's cards are visible. */
+  step: number;
+  /** Vertical slot beside the phone (0 = upper, 1 = lower). Cards sit outside the phone, so they never cover the chat. */
+  slot: 0 | 1;
+};
+
+/**
+ * Chat animation timing for the WhatsApp demo (milliseconds). Old values (before 2026-11-30) in brackets.
+ * - Messages play on a timeline; all pending timers are cleared on step change, click and scroll-out.
+ * - Auto-advance counts down only after the step's last message has appeared (shown by the step's progress bar).
+ * - Reduced motion: every message of a step at once, no typing indicator, no auto-advance.
+ */
+export const chatTiming = {
+  /** Chat fades out and back in when the step changes [220]. */
+  stepFadeMs: 150,
+  /** First message of a step, after the fade [380 + 1100 typing when it was Ezina's]. No typing indicator. */
+  firstMessageMs: 100,
+  /** Typing indicator before each later Ezina reply [1100]. */
+  typingMs: 600,
+  /** Gap between consecutive messages [650]. */
+  gapMs: 420,
+  /** Reply buttons appear after Ezina's question [600]. */
+  buttonsMs: 300,
+  /** From the buttons appearing to the tap highlight on the chosen one [1000]. */
+  tapDelayMs: 700,
+  /** Tap highlight before the farmer's reply appears [650]. */
+  tapHoldMs: 400,
+  /** Auto-advance: wait after the last message of a step [max(2400, 5000 − time spent playing)]. */
+  advanceMs: 3500,
+  /** After a step click: faster playback, then this long before auto-advance resumes [no pause]. */
+  click: { typingMs: 350, gapMs: 250, buttonsMs: 250, tapDelayMs: 400, tapHoldMs: 250, advanceMs: 10000 },
 };
 
 export const demo = {
-  eyebrow: "How farmers use Ezina",
-  heading: "See how farmers use Ezina",
+  eyebrow: "On WhatsApp",
+  heading: "See Ezina in action",
   intro:
-    "Farmers meet Ezina on WhatsApp, where they already are. Every price question becomes structured, consented data, and that is where buyer intelligence starts.",
+    "Farmers use Ezina on WhatsApp, where they already are. Every price enquiry becomes structured, consent-based data laying the foundation for smarter buyer intelligence.",
   /** Shown under the phone. The figures in this example are illustrative, not real market data. */
   label: "Example conversation · example figures",
+  /** Small muted line under the phone, for buyers. */
+  buyersLine: "For buyers: this is how Ezina collects verified supply and real price data, from the source.",
   stepsLabel: "Steps of the example conversation",
   /**
    * Each step plays its own messages in the phone (the chat starts at the top for every step).
@@ -186,12 +231,12 @@ export const demo = {
    */
   steps: [
     {
-      title: "Farmer asks a question",
-      body: "“What is the price for tomatoes?”",
+      title: "Ask",
+      body: "“What's the price for tomatoes?”",
       messages: [{ from: "farmer", time: "09:02", text: "What is the current market price for tomatoes? 🍅" }],
     },
     {
-      title: "Ezina gets the details",
+      title: "Details",
       body: "Location, grade and quantity",
       messages: [
         {
@@ -204,7 +249,7 @@ export const demo = {
       ],
     },
     {
-      title: "Verified price reference",
+      title: "Price reference",
       body: "Prices with sources and uncertainties",
       messages: [
         {
@@ -215,7 +260,7 @@ export const demo = {
       ],
     },
     {
-      title: "Farmer chooses what's next",
+      title: "Next step",
       body: "Find a buyer, share supply or not now",
       messages: [
         {
@@ -234,12 +279,13 @@ export const demo = {
       ],
     },
   ] satisfies Array<{ title: string; body: string; messages: ChatMessage[] }>,
-  /** Small floating cards around the phone (desktop and tablet), shown in sync with the steps. */
+  /** Floating cards beside the phone, one step at a time (none for step 1). Hidden where they would overlap. */
   cards: [
-    { icon: "check", title: "Buyer verified", body: "Identity and registration confirmed", fromStep: 1, position: "top-left" },
-    { icon: "price", title: "P9.50–P11.00/kg", body: "2 verified buyers · this week", fromStep: 2, position: "mid-right" },
-    { icon: "warn", title: "Uncertain", body: "Final price depends on quality checks", fromStep: 2, position: "bottom-left" },
-    { icon: "search", title: "Matching buyers", body: "Verified buyers only · reports included", fromStep: 3, position: "top-right" },
+    { icon: "pin", title: "Location received", body: "Kweneng", step: 1, slot: 0 },
+    { icon: "price", title: "P9.50–P11.00/kg", body: "2 verified buyers · this week", step: 2, slot: 0 },
+    { icon: "warn", title: "Uncertain", body: "Final price depends on quality checks", step: 2, slot: 1 },
+    { icon: "check", title: "Buyer verified", body: "Identity and registration confirmed", step: 3, slot: 0 },
+    { icon: "search", title: "Matching buyers", body: "Verified buyers only · reports included", step: 3, slot: 1 },
   ] satisfies DemoCard[],
 };
 
@@ -248,7 +294,7 @@ export const demo = {
 // ---------------------------------------------------------------------------
 
 export type AudienceCard = {
-  /** Anchor id. The header nav links to #buyers and #partners. */
+  /** Anchor id of the card (not linked from the nav since 2026-11-30). */
   id: string;
   icon: "sprout" | "crate" | "building" | "globe";
   title: string;
@@ -267,7 +313,7 @@ export type AudienceCard = {
 };
 
 export const audiences = {
-  eyebrow: "What is Ezina for?",
+  eyebrow: "Who is Ezina for?",
   heading: "Different needs. One platform. A stronger agricultural value chain.",
   cards: [
     {
@@ -284,7 +330,7 @@ export const audiences = {
       icon: "crate",
       title: "For buyers",
       benefits: ["Verified farmer supply", "Market intelligence", "Sourcing services you can plan around"],
-      cta: { label: "What buyers receive →", href: "/#what-buyers-receive" },
+      cta: { label: "What buyers receive →", href: "/#verification" },
     },
     {
       id: "partners",
@@ -308,42 +354,96 @@ export const audiences = {
 // 3. How Ezina works
 // ---------------------------------------------------------------------------
 
+export type JourneyIcon = "list" | "search" | "report" | "link" | "chat" | "shield" | "chart";
+export type Journey = {
+  id: "buyers" | "farmers";
+  /** Tab label. */
+  label: string;
+  steps: { icon: JourneyIcon; title: string; body: string }[];
+  /** Small line under the steps: optional text, then a link. */
+  note: { text?: string; link: { label: string; href: string; external?: boolean } };
+};
+
+/**
+ * "How Ezina works" (#how-it-works): two journeys behind a toggle, buyers first (the main audience).
+ * Deep link to the farmer tab: /#how-it-works?tab=farmers (or ?tab=farmers#how-it-works).
+ */
 export const howItWorks = {
   eyebrow: "How Ezina works",
   heading: "Smarter information. Better decisions.",
-  intro:
-    "Ezina uses AI and verified evidence to give you reliable agricultural intelligence, from farm to market.",
-  steps: [
-    { icon: "chat", title: "Share your needs", body: "Tell us what you need, or check prices for a crop, grade and area." },
-    { icon: "shield", title: "We verify", body: "Buyers and suppliers are checked against evidence, not claims." },
-    { icon: "link", title: "Get matched", body: "Suitable supply and demand are matched into real opportunities." },
-    { icon: "track", title: "Track progress", body: "Every opportunity is tracked, step by step, with outcomes recorded." },
-  ] as const,
+  intro: "Ezina uses AI and verified evidence to give you reliable agricultural intelligence, from farm to market.",
+  tabsLabel: "Choose a journey",
+  journeys: [
+    {
+      id: "buyers",
+      label: "For buyers",
+      steps: [
+        { icon: "list", title: "Define requirements", body: "Tell us the crop, volume, quality and delivery you need." },
+        { icon: "search", title: "Discover verified supply", body: "See matching farmers and suppliers, checked against evidence." },
+        { icon: "report", title: "Review validation reports", body: "See what's confirmed, what's uncertain and the evidence behind it." },
+        { icon: "link", title: "Connect with suppliers", body: "Engage verified suppliers and track each opportunity step by step." },
+      ],
+      note: { link: { label: "See an example validation report →", href: "#verification" } },
+    },
+    {
+      id: "farmers",
+      label: "For farmers",
+      steps: [
+        { icon: "chat", title: "Share crop details", body: "Tell Ezina your crop, grade, quantity and location on WhatsApp." },
+        { icon: "shield", title: "Verify supply", body: "We check your farm and supply using photos, satellite data and evidence." },
+        { icon: "chart", title: "Receive price references", body: "Get current prices from verified buyers, with their sources." },
+        { icon: "link", title: "Connect with buyers", body: "Choose a verified buyer and track the opportunity step by step." },
+      ],
+      note: {
+        text: "Farmers use Ezina on WhatsApp.",
+        link: { label: "Chat with Ezina →", href: links.whatsappUrl, external: true },
+      },
+    },
+  ] satisfies Journey[],
 };
 
 // ---------------------------------------------------------------------------
-// 5. What buyers receive (examples from the original site)
+// 5. Verification (#verification): example opportunity + example verification report
 // ---------------------------------------------------------------------------
 
 export type Status = "confirmed" | "checked" | "limited" | "not-confirmed" | "review";
+export type StatusRow = { label: string; value: string; status: Status };
 
-export const verifiedExample = {
-  eyebrow: "For buyers",
-  heading: "What buyers receive",
-  intro: "Every opportunity comes with evidence: what was checked, what was confirmed, and what is still uncertain.",
-  stepsLabel: "What buyers receive, step by step",
-  /** The stepper on the right (desktop) / below the card (phones). Each step shows one card. */
-  steps: [
-    { title: "Buyer verification report", body: "Who the buyer is, and what was confirmed" },
-    { title: "Verified opportunity", body: "The offer, with its status on each point" },
-    { title: "Evidence & uncertainty", body: "What was checked, and what is still open" },
-  ],
-  /** Small floating note beside the card, one per step (decorative; the same facts are in the card). */
-  floating: ["3 of 5 checks confirmed", "Price needs review", "Evidence attached to every claim"],
+/**
+ * Two linked example cards. Card wording and data are copied from the original www.ezina.ai "How it works" section
+ * (fetched 2026-11-30): "Example opportunity" and "Example verification report". Both are labelled as examples.
+ */
+export const verification = {
+  id: "verification",
+  eyebrow: "Verification",
+  heading: "Every opportunity comes with evidence",
+  intro: "What was checked, what was confirmed, and what is still uncertain.",
+  opportunity: {
+    label: "Example opportunity",
+    badge: "Not a live offer",
+    emoji: "🍅",
+    name: "Fresh Tomatoes Available",
+    facts: [
+      { label: "Quantity", value: "2,000 kg" },
+      { label: "Location", value: "Kweneng" },
+    ],
+    rows: [
+      { label: "Buyer identity", value: "Confirmed", status: "confirmed" },
+      { label: "Offer assessment", value: "Price needs review", status: "review" },
+    ] satisfies StatusRow[],
+    checkedTitle: "What Ezina checked",
+    checked: [
+      "Business identity and registration",
+      "The buyer's purchasing requirements",
+      "Available farmer supply",
+      "Relevant market price references",
+    ],
+    uncertainTitle: "What remains uncertain",
+    uncertain: ["Final quality inspection", "Delivery arrangements", "Payment confirmation"],
+  },
   report: {
-    title: "Verification Report",
+    label: "Example verification report",
     badge: "Example only",
-    buyerLabel: "Buyer",
     name: "ABC Fresh Produce Ltd",
     meta: "Produce buyer · Gaborone",
     rows: [
@@ -352,122 +452,15 @@ export const verifiedExample = {
       { label: "References", value: "Checked", status: "checked" },
       { label: "Payment history", value: "Limited evidence", status: "limited" },
       { label: "Purchase capacity", value: "Not confirmed", status: "not-confirmed" },
-    ] satisfies Array<{ label: string; value: string; status: Status }>,
-    note: "Payment cannot guarantee a positive verification result. Reports reflect information available at the time.",
-  },
-  opportunity: {
-    label: "Verified opportunity",
-    badge: "Not a live offer",
-    name: "Fresh Tomatoes Available",
-    facts: [
-      { label: "Quantity", value: "2,000 kg" },
-      { label: "Location", value: "Kweneng" },
-      { label: "Buyer identity", value: "Confirmed", status: "confirmed" },
-      { label: "Offer assessment", value: "Price needs review", status: "review" },
-    ] satisfies Array<{ label: string; value: string; status?: Status }>,
-  },
-  evidence: {
-    label: "Evidence & uncertainty",
-    title: "Fresh Tomatoes Available",
-    checkedTitle: "Checked",
-    checked: [
-      "Business identity and registration",
-      "Buyer purchasing requirements",
-      "Available farmer supply",
-      "Relevant market price references",
-    ],
-    uncertainTitle: "Uncertain",
-    uncertain: ["Final quality inspection", "Delivery arrangements", "Payment confirmation"],
-    note: "Verification does not guarantee a sale, price or payment.",
-  },
-};
-
-// ---------------------------------------------------------------------------
-// 6. Validation story
-// ---------------------------------------------------------------------------
-
-/**
- * Validation story: an ILLUSTRATIVE scenario (maize, Kenya) with example figures, labelled as such on the page.
- * It shows how Ezina works; it is not a record of a completed transaction. No real person or company is named.
- * The real validation evidence is the `evidence` line below the stepper.
- */
-export const validationStory = {
-  eyebrow: "Validation story",
-  heading: "From a Farmer's Need to a Verified Opportunity",
-  badge: "Illustrative scenario · example figures",
-  intro: "One farmer's sale, step by step: from a low broker offer to a verified buyer, with the problems stated plainly.",
-  stepsLabel: "Validation story, step by step",
-  steps: [
-    { title: "The Challenge", body: "A low broker offer, and no way to check" },
-    { title: "What Ezina Did", body: "Prices, buyer checks, requirements, match" },
-    { title: "The Outcome", body: "A better price, with the challenges stated" },
-  ],
-  challenge: {
-    kicker: "The Challenge",
-    farmer: "A smallholder maize farmer in Trans Nzoia, Kenya",
-    location: "📍 Trans Nzoia, Kenya",
-    crop: "🌽 Dry maize · ~50 bags",
-    cropDetail: "90 kg bags, roughly 4.5 tonnes",
-    problemsTitle: "The problem",
-    problems: [
-      "Brokers at the farm gate were offering a low price.",
-      "There was no way to check current market prices.",
-      "No way to know which buyers were genuine, or would pay on time.",
-    ],
-    brokerTag: "Broker offer: KES 2,800/bag",
-  },
-  did: {
-    kicker: "What Ezina Did",
-    title: "Four checks before any commitment",
-    actions: [
-      {
-        icon: "price",
-        title: "Price references",
-        body: "Current references for dry maize near Eldoret: KES 3,200–3,500 per 90 kg bag, with sources and dates, compared with the broker's farm-gate offer of KES 2,800.",
-      },
-      {
-        icon: "shield",
-        title: "Buyer verification",
-        body: "A registered maize miller in Eldoret: identity and registration confirmed, references checked.",
-        chip: "Payment history: limited evidence",
-      },
-      {
-        icon: "list",
-        title: "Requirements check",
-        body: "Moisture at or below 13.5%, clean grain, delivery to the mill.",
-      },
-      {
-        icon: "link",
-        title: "Matching",
-        body: "The farmer's supply matched to the buyer's requirement; the verification report shared with the farmer before any commitment.",
-      },
-    ] as Array<{ icon: "price" | "shield" | "list" | "link"; title: string; body: string; chip?: string }>,
-  },
-  outcome: {
-    kicker: "The Outcome",
-    title: "Matched with a verified buyer",
-    compareTitle: "Price per 90 kg bag",
-    bars: [
-      { label: "Broker offer", value: 2800, display: "KES 2,800" },
-      { label: "Matched reference price", value: 3300, display: "KES 3,300" },
-    ],
+    ] satisfies StatusRow[],
     notes: [
-      {
-        label: "Challenge",
-        text: "The first moisture test came in above the limit, so the farmer dried the maize for two more days before delivery.",
-      },
-      {
-        label: "Uncertainty",
-        text: "The farmer paid for transport to the mill, which reduced the net gain. Payment arrived after 10 days, not on delivery.",
-      },
+      "Important: payment must never guarantee a positive verification result.",
+      "A report shows the information available at the time of verification.",
     ],
-    recorded: "Recorded for future matches",
-    recordedBody: "Every step was logged: what was verified, what was uncertain, and what happened.",
   },
-  note: "This scenario shows how Ezina works. It is not a record of a completed transaction.",
-  /** Real validation evidence, stated plainly (not illustrative). */
-  evidence:
-    "Early validation: 24 farmers (4 in-depth interviews in Botswana and South Africa, 20 questionnaires in Sinda, Zambia).",
+  /** Desktop: label on the line from "Buyer identity" to the report. Phones: a link between the stacked cards. */
+  connector: { label: "Evidence →", mobile: "See verification report" },
+  disclaimer: "Verified never means a guaranteed sale, price or payment.",
 };
 
 // ---------------------------------------------------------------------------
@@ -596,34 +589,41 @@ export const faq = {
 };
 
 // ---------------------------------------------------------------------------
-// 9. Founders
+// 9. About Ezina (#about): mission + founders
 // ---------------------------------------------------------------------------
 
 export const founders = {
-  eyebrow: "About",
-  heading: "The founders",
-  intro: "Built across Botswana, Kenya and India, by a team that combines agriculture, trade, technology and growth.",
+  eyebrow: "About Ezina",
+  heading: "Making agricultural trade transparent and reliable",
+  mission:
+    "Ezina combines AI-powered validation, satellite and photo checks, and real market data, so farmers and buyers can trade with confidence.",
+  foundersHeading: "Meet the founders",
+  foundersIntro:
+    "A team based in Botswana, Kenya and India, combining experience in agriculture, trade, technology and growth.",
+  /** Visible text of each founder's LinkedIn link; the accessible name is "<name> on LinkedIn". */
+  linkedinLabel: "LinkedIn",
+  linkedinAria: "on LinkedIn",
   people: [
     {
       name: "Alakanani Itireleng",
       role: "Founder",
       photo: "/images/founder-alakanani",
       bio: "Leads Ezina's vision, strategy and strategic partnerships. A Botswana-born educator and technology entrepreneur, she taught for more than a decade before moving into technology in 2014, founding SatoshiCentre and the SwiftRun delivery platform. Her work on Ezina starts with listening to farmers.",
-      linkedin: "[TODO: LinkedIn URL]",
+      linkedin: "https://www.linkedin.com/in/alakananiitireleng/",
     },
     {
       name: "Chitta Ranjan Behera",
       role: "Co-founder, Engineering",
       photo: "/images/founder-chitta",
       bio: "Leads engineering, product architecture and technical strategy from Bengaluru, India. A technology and AI leader with over 20 years of experience, most recently Senior Architect at Brillio, he has built enterprise platforms, multi-agent systems and intelligent automation.",
-      linkedin: "[TODO: LinkedIn URL]",
+      linkedin: "https://www.linkedin.com/in/chittab/",
     },
     {
       name: "Frank Deya",
       role: "Co-founder, Growth",
       photo: "/images/founder-frank",
       bio: "Leads growth, commercial strategy and partnerships from Nairobi, Kenya. He has more than eight years of experience building markets across Africa, including expansion across eight markets as Director for Africa at Coin Gaming Network, and Gates Foundation funding as COO of Bitsoko.",
-      linkedin: "[TODO: LinkedIn URL]",
+      linkedin: "https://www.linkedin.com/in/frank-deya-088a2357/",
     },
   ],
 };
@@ -653,7 +653,7 @@ export const contactPage = {
   fields: {
     firstName: { label: "First name", placeholder: "First name" },
     lastName: { label: "Last name", placeholder: "Last name" },
-    email: { label: "Work email", placeholder: "name@company.com" },
+    email: { label: "Email", placeholder: "name@company.com" },
     phone: { label: "Phone number", placeholder: "+267 71 234 567", optional: "Optional" },
     company: { label: "Company", placeholder: "Company or organisation" },
     message: { label: "Message", placeholder: "What do you need? Crops, volumes, regions, timing, or the partnership you have in mind." },

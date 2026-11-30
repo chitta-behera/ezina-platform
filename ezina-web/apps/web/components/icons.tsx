@@ -111,6 +111,32 @@ export const ReadTicks = (p: IconProps) => (
   </svg>
 );
 
+/** Requirements: a clipboard with a list. */
+export const ListIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="5" y="4" width="14" height="17" rx="2" />
+    <path d="M9 4.5V3h6v1.5" />
+    <path d="M9 10h6M9 13.5h6M9 17h3.5" />
+  </Svg>
+);
+
+/** Discover: a magnifying glass. */
+export const SearchIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M16 16l4.5 4.5" />
+  </Svg>
+);
+
+/** Validation report: a document with a check mark. */
+export const ReportIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+    <path d="M9 14l2 2 4-4" />
+  </Svg>
+);
+
 export const stepIcons = { chat: ChatIcon, shield: ShieldIcon, link: LinkIcon, track: TrackIcon } as const;
 
 /** Farmers: a sprouting seedling. */
@@ -188,3 +214,14 @@ export const NoCutIcon = (p: IconProps) => (
 );
 
 export const whyIcons = { shield: ShieldIcon, chart: ChartIcon, link: LinkIcon, risk: RiskIcon, spark: SparkIcon } as const;
+
+/** "How Ezina works" journey steps. */
+export const journeyIcons = {
+  list: ListIcon,
+  search: SearchIcon,
+  report: ReportIcon,
+  link: LinkIcon,
+  chat: ChatIcon,
+  shield: ShieldIcon,
+  chart: ChartIcon,
+} as const;

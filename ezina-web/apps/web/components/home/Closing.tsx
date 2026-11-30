@@ -1,6 +1,7 @@
-import { closing, contactHref, links } from "@/content/site";
-import { GetStarted } from "../GetStarted";
+import { ButtonLink } from "@ezina/ui";
+import { closing, contactHref, exploreEzina, links } from "@/content/site";
 import { MailIcon } from "../icons";
+import { ExternalLink } from "../ExternalLink";
 
 export function Closing() {
   return (
@@ -15,7 +16,9 @@ export function Closing() {
           </h2>
           <p className="mx-auto mt-4 max-w-2xl text-lg text-muted">{closing.body}</p>
           <div className="mt-8 flex flex-col items-center justify-center gap-5 sm:flex-row sm:gap-7">
-            <GetStarted size="lg" />
+            <ButtonLink href={exploreEzina.href} size="lg">
+              {exploreEzina.label}
+            </ButtonLink>
             <a
               href={contactHref}
               className="inline-flex items-center gap-2 text-[16px] font-semibold text-navy underline decoration-orange decoration-2 underline-offset-4"
@@ -25,9 +28,9 @@ export function Closing() {
             </a>
           </div>
           <p className="mt-6">
-            <a href={links.whatsappUrl} rel="noopener" className="text-[15px] font-semibold text-orange-ink underline underline-offset-4">
+            <ExternalLink href={links.whatsappUrl} className="text-[15px] font-semibold text-orange-ink underline underline-offset-4">
               {closing.farmerLink}
-            </a>
+            </ExternalLink>
           </p>
         </div>
       </div>

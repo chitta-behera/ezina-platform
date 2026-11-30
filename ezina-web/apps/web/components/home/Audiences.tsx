@@ -1,6 +1,7 @@
 import { audiences } from "@/content/site";
-import { SectionHeading } from "../SectionHeading";
+import { SectionHeader } from "../SectionHeader";
 import { CheckIcon, audienceIcons } from "../icons";
+import { ExternalLink } from "../ExternalLink";
 
 /**
  * "What is Ezina for?": four equal-height audience cards (farmers, buyers, institutions, export partners).
@@ -10,7 +11,7 @@ export function Audiences() {
   return (
     <section aria-labelledby="audiences-heading" className="py-16 sm:py-20">
       <div className="container-page">
-        <SectionHeading id="audiences-heading" eyebrow={audiences.eyebrow} heading={audiences.heading} />
+        <SectionHeader id="audiences-heading" eyebrow={audiences.eyebrow} title={audiences.heading} />
 
         <ul className="mt-10 grid gap-5 md:auto-rows-fr md:grid-cols-2 xl:grid-cols-4">
           {audiences.cards.map((card) => {
@@ -45,14 +46,14 @@ export function Audiences() {
                     ))}
                   </ul>
                   {"note" in card && card.note && <p className="mt-4 text-[14.5px] font-semibold text-ok">{card.note}</p>}
-                  <a
+                  <ExternalLink
+                    external={Boolean(external)}
                     href={card.cta.href}
-                    {...(external ? { rel: "noopener" } : {})}
                     {...("highlight" in card.cta && card.cta.highlight ? { "data-highlight": card.cta.highlight } : {})}
                     className="mt-6 inline-block self-start text-[15.5px] font-semibold text-orange-ink underline decoration-2 underline-offset-4 hover:text-orange-stronger"
                   >
                     {card.cta.label}
-                  </a>
+                  </ExternalLink>
                 </article>
               </li>
             );

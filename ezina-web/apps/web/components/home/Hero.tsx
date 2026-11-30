@@ -1,7 +1,10 @@
-import { hero, links, stats, statsHeading } from "@/content/site";
+import { ButtonLink } from "@ezina/ui";
+import { exploreEzina, hero, links, stats, statsHeading } from "@/content/site";
 import { CountUp } from "../CountUp";
-import { GetStarted } from "../GetStarted";
-import { stepIcons } from "../icons";
+import { ChartIcon, ShieldIcon, SproutIcon } from "../icons";
+import { ExternalLink } from "../ExternalLink";
+
+const cardIcons = { shield: ShieldIcon, sprout: SproutIcon, chart: ChartIcon } as const;
 
 /**
  * Full-bleed photo hero: a cornfield at sunset under a deep green overlay, copy and stats on the left,
@@ -36,7 +39,7 @@ export function Hero() {
         className="absolute inset-x-0 bottom-0 -z-10 h-2/5 bg-[linear-gradient(180deg,transparent,rgb(5_18_12/0.7))]"
       />
 
-      <div className="container-page grid content-center gap-12 py-16 sm:py-20 lg:min-h-[min(calc(100svh-72px),840px)] lg:grid-cols-[1.45fr_0.75fr] lg:items-center lg:gap-10 lg:py-24">
+      <div className="container-page grid content-center gap-12 py-16 sm:py-20 lg:min-h-[min(calc(100svh-72px),840px)] lg:grid-cols-[1.4fr_0.8fr] lg:items-center lg:gap-10 lg:py-24">
         {/* Copy */}
         <div>
           <p className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-white backdrop-blur-md">
@@ -55,14 +58,15 @@ export function Hero() {
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-white/85 sm:text-xl">{hero.subtext}</p>
           <div className="mt-9 flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-7">
-            <GetStarted size="lg" onDark />
-            <a
+            <ButtonLink href={exploreEzina.href} size="lg">
+              {exploreEzina.label}
+            </ButtonLink>
+            <ExternalLink
               href={links.whatsappUrl}
-              rel="noopener"
               className="text-[16px] font-semibold text-white underline decoration-[#ffa27f] decoration-2 underline-offset-4 hover:text-[#ffd2c2]"
             >
               {hero.farmerLink}
-            </a>
+            </ExternalLink>
           </div>
 
           {/* Stats */}
@@ -82,20 +86,20 @@ export function Hero() {
         </div>
 
         {/* Glass feature cards */}
-        <ul className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 lg:gap-4 lg:self-center lg:justify-self-end lg:w-full lg:max-w-[340px]">
-          {hero.cards.map((c) => {
-            const Icon = stepIcons[c.icon];
+        <ul className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 lg:gap-4 lg:self-center lg:justify-self-end lg:w-full lg:max-w-[380px]">
+          {hero.points.map((c) => {
+            const Icon = cardIcons[c.icon];
             return (
               <li
                 key={c.title}
-                className="flex gap-4 rounded-[16px] border border-white/20 bg-[rgb(10_34_24/0.45)] p-4 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.5)] backdrop-blur-md sm:p-5"
+                className="flex items-start gap-4 rounded-[16px] border border-white/20 bg-[rgb(10_34_24/0.45)] p-4 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.5)] backdrop-blur-md sm:p-5"
               >
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-white/10">
                   <Icon size={21} className="text-[#ffa27f]" />
                 </span>
-                <span>
+                <span className="min-w-0">
                   <span className="block font-display text-[16px] font-bold leading-snug text-white">{c.title}</span>
-                  <span className="mt-1 block text-[14px] leading-snug text-white/80">{c.body}</span>
+                  <span className="mt-0.5 block text-[14px] leading-snug text-white/80">{c.description}</span>
                 </span>
               </li>
             );

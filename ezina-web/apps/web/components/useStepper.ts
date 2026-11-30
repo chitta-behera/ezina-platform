@@ -15,7 +15,7 @@ type Options = {
 };
 
 /**
- * Shared behaviour for the card steppers ("What buyers receive", "Validation story"):
+ * Shared behaviour for the card steppers (only the unused StoryShowcase now):
  * - starts when ~35% of the section is on screen (only without prefers-reduced-motion);
  * - auto-advance is driven by the active tab's CSS progress bar (StepTabs `progress`), so it pauses exactly with the
  *   bar: on hover, keyboard focus inside, or when the section is off-screen;
