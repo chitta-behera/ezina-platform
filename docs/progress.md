@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-27
+Last updated: 2026-12-05
 
 ## Phases
 
@@ -164,8 +164,17 @@ Last updated: 2026-11-27
 - 2026-11-30: /contact restyled from dark navy to the light home-page style (cream page, white cards, navy text,
   orange primary button). Checked at 375 and 1440 in idle, error and success states; axe clean (incl. contrast);
   build passes.
+- 2026-12-05: the /contact form now sends email: Cloudflare Pages Function `ezina-web/functions/api/contact.ts`
+  (POST /api/contact) re-validates with the rules shared with the form (`apps/web/lib/contact-rules.ts`) and sends via
+  Zoho SMTP (`worker-mailer`). `pnpm cf:deploy` builds in api mode, creates the Pages project `ezina-web` if needed,
+  uploads the six contact settings from `ezina-web/.env` (moved out of the repo-root `.env`) as secrets and deploys with Wrangler. Tested the function
+  in Node with a stub mailer (200, 400 field errors, 403 other origin, 405, 415, bad JSON, honeypot, 500 missing
+  config, 502 SMTP failure, header-injection stripped); lint, typecheck (incl. functions) and build pass.
 
 ## Known issues / not verified
+- Contact email not yet tested end to end: `pnpm cf:dev` cannot run on the owner's PC because Windows Smart App
+  Control blocks Cloudflare's `workerd.exe`; the real Zoho send is first exercised on the deployed site. No rate
+  limit on `/api/contact` until a Cloudflare WAF rule is added.
 - /contact (pre-existing, found 2026-11-30): when a field shows its error on blur, the "Send message" button moves
   down ~42px. A click on Send that also blurs that field can land on empty space, so the first click does nothing.
 
@@ -195,7 +204,7 @@ Last updated: 2026-11-27
   current models; tested on SQLite (fresh DB, pre-feature DB, downgrade) but **not yet run against PostgreSQL**.
 - The ID-number redactor is a heuristic (8+ digits, PAN pattern): short alphanumeric passport numbers are not caught.
 
-- **Marketing site:** not yet deployed to Cloudflare Pages; there is no lead-capture form (early access removed;
+- **Marketing site:** not yet deployed to Cloudflare Pages; the only form is /contact (early access removed;
   "Get Started" is "Coming soon" until `getStartedUrl` is set); `[TODO` placeholders remain in `content/site.ts`
   (price examples, validation story, main crops list, founder LinkedIn URLs, legal entity/address/law/retention);
   legal pages are drafts pending legal review. The official logo file is a JPEG named `.png` with an opaque cream
@@ -214,8 +223,8 @@ Last updated: 2026-11-27
 8. Identity phase 2 (see Known issues): signed URLs + access log, vision quality check, reminders, retention, VERIFIED
    gate. Confirm retention periods with legal before production.
 9. Marketing site: fill the `[TODO` placeholders, legal review of /privacy and /terms, set `getStartedUrl` when the
-   app is ready, deploy
-   `ezina-web` to Cloudflare Pages (root `ezina-web`, output `apps/web/out`), point www.ezina.ai at it and redirect the apex.
+   app is ready, deploy with `pnpm cf:deploy` (after `npx wrangler login`), send a test enquiry on the live site,
+   point www.ezina.ai at the project, redirect the apex, and add a WAF rate-limiting rule for `/api/contact`.
 
 ## Decisions (with reasons)
 

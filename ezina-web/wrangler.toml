@@ -1,0 +1,8 @@
+# Cloudflare Pages project for www.ezina.ai: the static site (apps/web/out) plus the Pages Functions in ./functions
+# (POST /api/contact sends the "Talk to us" form by email). Deploy with `pnpm cf:deploy` (see README).
+# Secrets (Zoho SMTP, contact addresses) are NOT set here: `pnpm cf:secrets` uploads them from ezina-web/.env.
+name = "ezina-web"
+pages_build_output_dir = "apps/web/out"
+compatibility_date = "2026-12-01"
+# worker-mailer (SMTP over cloudflare:sockets) needs Node.js compatibility.
+compatibility_flags = ["nodejs_compat"]

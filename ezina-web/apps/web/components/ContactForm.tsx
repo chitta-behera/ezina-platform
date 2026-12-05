@@ -4,6 +4,7 @@ import { useRef, useState, type ChangeEvent, type FocusEvent, type FormEvent } f
 import { cn } from "@ezina/ui";
 import { contactPage as c } from "@/content/site";
 import { submitContact, type ContactFields } from "@/lib/contact";
+import { validateContactField } from "@/lib/contact-rules";
 
 type FieldName = keyof ContactFields;
 type Values = Record<FieldName, string> & { website: string };
@@ -11,33 +12,13 @@ type State = "idle" | "sending" | "success" | "error";
 
 const ORDER: FieldName[] = ["firstName", "lastName", "phone", "email", "company", "message"];
 const EMPTY: Values = { firstName: "", lastName: "", email: "", phone: "", company: "", message: "", website: "" };
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_RE = /^[+()\d\s.-]{7,24}$/;
-
-/** Plain-TypeScript validation (no form library: keeps the page's JavaScript small). */
-function validate(name: FieldName, raw: string): string | undefined {
-  const v = raw.trim();
-  switch (name) {
-    case "phone":
-      if (!v) return undefined; // optional
-      return PHONE_RE.test(v) && (v.match(/\d/g)?.length ?? 0) >= 7 ? undefined : c.errors.phone;
-    case "email":
-      if (!v) return c.errors.required;
-      return EMAIL_RE.test(v) ? undefined : c.errors.email;
-    case "message":
-      if (!v) return c.errors.required;
-      if (v.length < c.messageMin) return c.errors.messageMin;
-      if (v.length > c.messageMax) return c.errors.messageMax;
-      return undefined;
-    default:
-      return v ? undefined : c.errors.required;
-  }
-}
+/** Same rules as the Cloudflare Pages Function that sends the email (lib/contact-rules.ts). */
+const validate = (name: FieldName, raw: string) => validateContactField(name, raw, c);
 
 /**
  * "Talk to us" form. Inline errors on blur and on submit (first invalid field focused); labels, aria-invalid and
  * aria-describedby on every field; a hidden honeypot (no CAPTCHA). States: idle → sending → success | error.
- * Submission goes through lib/contact.ts (mock now, API later).
+ * Submission goes through lib/contact.ts (mock, or the /api/contact Pages Function).
  */
 export function ContactForm() {
   const [values, setValues] = useState<Values>(EMPTY);

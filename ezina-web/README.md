@@ -11,6 +11,9 @@ ezina-web/
 │     ├─ app/              # routes: /, /privacy, /terms, sitemap.xml, robots.txt, icons
 │     ├─ components/       # page sections and building blocks
 │     └─ public/           # images, og-image.png, logo.png, Cloudflare _headers
+├─ functions/api/contact.ts  # Cloudflare Pages Function: POST /api/contact emails the contact form (Zoho SMTP)
+├─ scripts/cloudflare.mjs    # build / local preview / secrets / deploy with Wrangler
+├─ wrangler.toml             # Pages project name, output dir, nodejs_compat
 ├─ packages/
 │  ├─ ui/               # @ezina/ui: brand tokens (theme.css), Logo, ButtonLink
 │  └─ config/           # @ezina/config: shared Tailwind base, tsconfig, ESLint
@@ -18,7 +21,8 @@ ezina-web/
 ```
 
 This folder is self-contained: its own `package.json`, `pnpm-lock.yaml`, build and deployment. It does not depend
-on the Python backend (`ezina-connect/`) or anything else in this repository.
+on the Python backend (`ezina-connect/`) or anything else in this repository. The contact-form email settings are
+in `ezina-web/.env` (see "Contact form email").
 
 ## Requirements
 
@@ -33,7 +37,10 @@ pnpm dev           # http://localhost:3000 # npx pnpm@10.34.9 dev
 pnpm build         # static export to apps/web/out
 pnpm start         # serve apps/web/out locally to check the export
 pnpm lint          # ESLint across the workspace
-pnpm typecheck     # TypeScript across the workspace
+pnpm typecheck     # TypeScript across the workspace (and functions/)
+pnpm cf:deploy     # build + upload secrets + deploy to Cloudflare Pages (production)
+pnpm cf:dev        # build + serve site and functions locally on http://localhost:8788
+pnpm cf:secrets    # upload only the contact-form secrets
 ```
 
 `dev` and `build` use webpack (`--webpack`). On Windows with pnpm, Turbopack (the Next 16 default) currently
@@ -87,16 +94,19 @@ Re-enable it when there is a real case study: add the content in the `Validation
 
 ## Contact form API contract (`/contact`, "Talk to us")
 
-The form is frontend-only for now. All submit logic is in `apps/web/lib/contact.ts` (`submitContact(data)`), set by
-two build-time environment variables (see `apps/web/.env.example`):
+The browser side is `apps/web/lib/contact.ts` (`submitContact(data)`); the server side is the Cloudflare Pages
+Function `functions/api/contact.ts` (see "Contact form email" below). Field rules are shared by both in
+`apps/web/lib/contact-rules.ts`. The browser side is set by two build-time environment variables (see
+`apps/web/.env.example`):
 
 | Variable | Values | Effect |
 |---|---|---|
 | `NEXT_PUBLIC_CONTACT_MODE` | `mock` (default) / `api` | `mock`: no request; waits ~1 s, logs the payload to the browser console, shows success |
 | `NEXT_PUBLIC_CONTACT_API_URL` | URL or same-origin path | Endpoint for `api` mode |
 
-To connect the backend: set `NEXT_PUBLIC_CONTACT_MODE=api` and `NEXT_PUBLIC_CONTACT_API_URL=<endpoint>`, then
-rebuild. If the endpoint is on another origin, it must allow CORS from `https://www.ezina.ai` (POST, `Content-Type`).
+`pnpm cf:build`, `cf:dev` and `cf:deploy` build with `NEXT_PUBLIC_CONTACT_MODE=api` and
+`NEXT_PUBLIC_CONTACT_API_URL=/api/contact` (same origin, so no CORS). Plain `pnpm dev` / `pnpm build` stay in mock mode
+unless `apps/web/.env.local` says otherwise.
 
 **Request:** `POST <NEXT_PUBLIC_CONTACT_API_URL>`, `Content-Type: application/json`, 15 s client timeout.
 
@@ -124,23 +134,60 @@ Values are trimmed. `phone` was added to the original draft contract because the
 | other, network error, timeout | — | "Something went wrong. Please try again or email hello@ezina.ai." (input kept) |
 
 Spam: there is no CAPTCHA. A hidden honeypot field (`website`) is filled only by bots; when it is filled, the form
-shows success and sends nothing. The backend should still validate every field, rate-limit, and never trust
-`pageUrl` or `submittedAt`.
+shows success and sends nothing (the function does the same if it ever receives `website`). The function validates
+every field again, only accepts POSTs from its own origin with `Content-Type: application/json` (up to 16 KB), and
+ignores `submittedAt` and any `pageUrl` that is not a page of the site. It has no rate limit of its own: add a
+Cloudflare **Rate limiting rule** (Security → WAF) for `/api/contact`, for example 5 requests per minute per IP.
 
-## Deploying apps/web to Cloudflare Pages
+## Contact form email (Cloudflare Pages Function)
 
-1. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git**, and pick this repository.
-2. Build settings:
-   - **Framework preset**: None
-   - **Root directory**: `ezina-web`
-   - **Build command**: `pnpm install --frozen-lockfile && pnpm build`
-   - **Build output directory**: `apps/web/out`
-3. Environment variables (Production and Preview):
-   - `NODE_VERSION` = `22`
-   pnpm is picked up from `packageManager` in `package.json`.
-4. Optional: set **Build watch paths** to `ezina-web/*`, so backend-only commits don't trigger a deploy.
-5. **Custom domains**: add `www.ezina.ai`. Redirect the apex `ezina.ai` to `https://www.ezina.ai` (Cloudflare
-   Bulk Redirect or a redirect rule), since every canonical URL uses `www`.
+`functions/api/contact.ts` runs on Cloudflare at `POST https://www.ezina.ai/api/contact`. It sends one plain-text
+email per enquiry through Zoho SMTP with [`worker-mailer`](https://www.npmjs.com/package/worker-mailer):
+From "<Name> via Ezina Website" `<CONTACT_FROM_EMAIL>`, To `CONTACT_TO_EMAIL`, Reply-To the visitor, subject
+"[Ezina website] New enquiry: <Name>, <Company>". Responses: 200, 400 with field errors, 403 (other origin),
+405, 413, 415, 500 (settings missing), 502 (SMTP failed). Errors are logged without the visitor's details
+(Cloudflare dashboard → the Pages project → Functions → real-time logs).
+
+Settings are Cloudflare Pages **secrets**, read from **`ezina-web/.env`** (git-ignored; copy `ezina-web/.env.example`
+to start; another file with `EZINA_ENV_FILE=path`). Only these keys are used:
+
+| Key | Example |
+|---|---|
+| `ZOHO_SMTP_HOST` | `smtp.zoho.in` |
+| `ZOHO_SMTP_PORT` | `465` (implicit TLS; `587` uses STARTTLS; port 25 is blocked on Cloudflare) |
+| `ZOHO_SMTP_USER` | the Zoho mailbox you log in with |
+| `ZOHO_SMTP_APP_PASSWORD` | a Zoho **app password** for that mailbox |
+| `CONTACT_FROM_EMAIL` | `noreply@ezina.ai` (must be that mailbox or one of its aliases) |
+| `CONTACT_TO_EMAIL` | where enquiries arrive; comma-separate several |
+
+`pnpm cf:secrets` (also run by `cf:deploy`) uploads them to the production environment. After changing a value in
+`ezina-web/.env`, run `pnpm cf:deploy` again: a Pages deployment picks up secrets when it is created.
+
+**Local test:** `pnpm cf:dev` writes `ezina-web/.dev.vars` (git-ignored) from the same keys and serves the site and
+function at http://localhost:8788; a submitted form sends a real email. It needs Cloudflare's local runtime
+(`workerd.exe`); on a Windows PC where Smart App Control / an application control policy blocks it, test on the
+deployed site instead.
+
+## Deploying to Cloudflare Pages (Wrangler, from this PC)
+
+The site is uploaded from your machine with Wrangler, not by dragging `apps/web/out` into the dashboard: a
+dashboard upload ignores `functions/`, so `/api/contact` would not exist.
+
+1. Once: `npx wrangler login` (opens the browser).
+2. Every release, from `ezina-web/`: **`pnpm cf:deploy`**. It
+   - builds the site with the contact form in api mode,
+   - creates the Pages project `ezina-web` (name in `wrangler.toml`, production branch `main`) if it does not exist,
+   - uploads the contact-form secrets from `ezina-web/.env`,
+   - deploys `apps/web/out` + `functions/` to production (`--branch main`), whatever git branch you are on.
+3. Once, in the dashboard (the Pages project):
+   - **Custom domains**: add `www.ezina.ai`. Redirect the apex `ezina.ai` to `https://www.ezina.ai` (Bulk Redirect
+     or a redirect rule), since every canonical URL uses `www`.
+   - **Security → WAF → Rate limiting rule** for `/api/contact` (see the contract above).
+
+`wrangler.toml` is the source of truth for the project's build output directory and compatibility settings
+(`nodejs_compat`, needed by worker-mailer). If you later switch to Git-connected builds instead, keep the root
+directory `ezina-web`, build command `pnpm install --frozen-lockfile && pnpm cf:build`, output `apps/web/out`, and set
+the secrets with `pnpm cf:secrets`.
 
 Cloudflare Pages serves `privacy.html` at `/privacy`, so the privacy policy is at
 **https://www.ezina.ai/privacy**, which is the URL to give Meta for WhatsApp Business verification.

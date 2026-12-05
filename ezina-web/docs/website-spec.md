@@ -374,6 +374,16 @@ Before a larger build or redesign, show the outline and the colour/typography di
   fields with a `#8f897c` border (≥3:1 non-text contrast) and an orange focus ring, a filled orange-strong "Send
   message" pill, errors in `#b42318` (AA on white/cream), and a white success card. Layout, fields, validation and
   submit logic unchanged. The footer stays navy.
+- **Contact form email via a Cloudflare Pages Function (owner request, 2026-12-05):** the form now really sends.
+  `functions/api/contact.ts` (POST `/api/contact`, same origin, no CORS) validates the JSON again with the rules shared
+  with the browser (`apps/web/lib/contact-rules.ts`) and emails the team through Zoho SMTP with `worker-mailer`
+  (port 465, `nodejs_compat` in `wrangler.toml`). Chosen over a FastAPI endpoint to keep the site in one codebase, and
+  over Next.js route handlers because those don't exist in a static export. The site itself stays a static export.
+  Deploys go through Wrangler from the owner's PC (`pnpm cf:deploy`); a dashboard drag-and-drop upload would drop the
+  function. SMTP settings are Cloudflare secrets uploaded from `ezina-web/.env` (git-ignored; template
+  `ezina-web/.env.example`), so the site stays self-contained (moved there from the repo-root `.env` on 2026-12-05,
+  owner request). Spam: honeypot + same-origin/content-type/size checks in the
+  function; a Cloudflare WAF rate-limiting rule on `/api/contact` is still to be added in the dashboard.
 - **JavaScript:** small client components only (mobile menu close, stat count-up, WhatsApp demo). Everything else is
   server-rendered HTML.
 - **Legal copy** lives in `site.ts` (`legal.privacy`, `legal.terms`); it names Meta/WhatsApp, hosting/database and an
