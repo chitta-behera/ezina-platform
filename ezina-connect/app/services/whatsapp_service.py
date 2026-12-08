@@ -14,7 +14,7 @@ from app.config import Settings
 from app.database import aware, utcnow
 from app.enums import DeliveryStatus
 from app.logging_config import mask_phone
-from app.models import Conversation, Message
+from app.models import ConversationSession, Message
 from app.schemas.conversation import Reply
 
 log = logging.getLogger("ezina.whatsapp")
@@ -124,12 +124,20 @@ def image_payload(to: str, link: str, caption: str | None = None) -> dict:
     return {"messaging_product": "whatsapp", "to": to.lstrip("+"), "type": "image", "image": img}
 
 
-def template_payload(to: str, name: str, language: str, body_params: list[str] | None = None) -> dict:
+def template_payload(
+    to: str, name: str, language: str, body_params: list[str] | None = None, button_payloads: list[str] | None = None
+) -> dict:
+    """An approved template. `button_payloads` fill the template's quick-reply buttons (index 0, 1, ...) with the
+    payload WhatsApp sends back when the farmer taps one (it arrives as a "button" message)."""
     tpl: dict = {"name": name, "language": {"code": language}}
+    components: list[dict] = []
     if body_params:
-        tpl["components"] = [
-            {"type": "body", "parameters": [{"type": "text", "text": p} for p in body_params]}
-        ]
+        components.append({"type": "body", "parameters": [{"type": "text", "text": p} for p in body_params]})
+    for i, p in enumerate(button_payloads or []):
+        components.append({"type": "button", "sub_type": "quick_reply", "index": str(i),
+                           "parameters": [{"type": "payload", "payload": p}]})
+    if components:
+        tpl["components"] = components
     return {"messaging_product": "whatsapp", "to": to.lstrip("+"), "type": "template", "template": tpl}
 
 
@@ -213,10 +221,12 @@ class WhatsAppService:
         return resp.content
 
     # ---- outbox
-    async def in_service_window(self, session: AsyncSession, farmer_id) -> bool:
-        if farmer_id is None:
+    async def in_service_window(self, session: AsyncSession, wa_id: str | None) -> bool:
+        if not wa_id:
             return False
-        conv = (await session.execute(select(Conversation).where(Conversation.farmer_id == farmer_id))).scalar_one_or_none()
+        conv = (
+            await session.execute(select(ConversationSession).where(ConversationSession.phone == wa_id))
+        ).scalar_one_or_none()
         last = aware(conv.last_inbound_at) if conv else None
         return bool(last and utcnow() - last < WINDOW)
 
@@ -247,13 +257,13 @@ class WhatsAppService:
         row.attempts += 1
         try:
             replying_now = (row.content or {}).get("in_window")  # direct reply to a just-received message
-            if payload.get("type") != "template" and not replying_now and not await self.in_service_window(session, row.farmer_id):
+            if payload.get("type") != "template" and not replying_now and not await self.in_service_window(session, row.wa_id):
                 tpl = (row.content or {}).get("fallback_template")
                 if not tpl:
                     row.status, row.error = DeliveryStatus.FAILED, "outside_24h_window_no_template"
                     log.warning("outbound blocked: outside 24h window", extra={"to": mask_phone(row.wa_id)})
                     return
-                payload = template_payload(row.wa_id, tpl["name"], tpl["language"], tpl.get("params"))
+                payload = template_payload(row.wa_id, tpl["name"], tpl["language"], tpl.get("params"), tpl.get("buttons"))
                 row.payload, row.type = payload, "template"
             row.wa_message_id = await self.send_payload(payload)
             row.status, row.error = DeliveryStatus.SENT, None

@@ -1,150 +1,136 @@
-"""Deterministic (templated) farmer-facing messages. Used as the safe fallback for Claude replies,
-and always for legal / data-accuracy messages (consent, review summary, statuses)."""
+"""Deterministic (templated) farmer-facing messages, English only at launch.
+
+Every question is one message and shows only its own answer options: buttons when they fit (WhatsApp allows 3),
+otherwise a list (10 rows); optional steps add Skip. There are no Back / Cancel buttons on questions: the only Cancel
+button is on the Review step (Submit / Edit / Cancel). Typing *back*, *cancel* or *menu* still works everywhere, but
+the questions don't mention it.
+"""
 from __future__ import annotations
 
-from app.config import Settings
-from app.enums import Stage, VerificationStatus
-from app.schemas.conversation import Button, Draft, ListRow, Reply
-from app.workflows import address_flow, identity_flow
-from app.workflows.validators import UNIT_LABEL, country_name
+from datetime import date
 
-# ids of interactive replies handled deterministically by Python
-BTN_CONSENT_YES, BTN_CONSENT_NO = "consent_agree", "consent_no"
-BTN_LOC_SKIP = "loc_skip"
-BTN_FARMPHOTO_SKIP = "farmphoto_skip"
-BTN_CROPPHOTO_SKIP = "cropphoto_skip"
-BTN_REVIEW_CONFIRM, BTN_REVIEW_EDIT, BTN_REVIEW_CANCEL = "review_confirm", "review_edit", "review_cancel"
-BTN_YES, BTN_NO = "confirm_yes", "confirm_no"
+from app.enums import FarmerStatus, IdentityStatus, Step
+from app.schemas.conversation import Button, CropDraft, Draft, ListRow, Reply
+from app.workflows import crop_catalog, crop_flow, farmer_flow, identity_flow, units
+from app.workflows import validators as v
+
+CONSENT_TEXT_VERSION = "2026-12-v1"
+
+# ids of interactive replies (Python handles all of them deterministically)
+BTN_CONSENT_YES, BTN_CONSENT_NO = "consent_yes", "consent_no"
+BTN_BACK, BTN_SKIP, BTN_CANCEL = "nav_back", "nav_skip", "nav_cancel"
+BTN_SUBMIT, BTN_EDIT = "review_submit", "review_edit"
 BTN_CANCEL_YES, BTN_CANCEL_NO = "cancel_yes", "cancel_no"
-BTN_ID_LATER, BTN_SELFIE_LATER, BTN_ID_CHANGE = "id_later", "selfie_later", "id_change"
+BTN_RESUME_CONTINUE, BTN_RESUME_RESTART = "resume_continue", "resume_restart"
+BTN_YES, BTN_NO = "confirm_yes", "confirm_no"
+EDIT_PREFIX, BTN_EDIT_DONE = "edit_", "edit_done"
+CHOICE_PREFIX = "opt_"  # farmer type / legal structure / units
+MONTH_PREFIX = "month_"  # month_2026-03
+CROP_PREFIX = "crop_"  # crop_maize (a crop match)
+BTN_VARIETY_UNKNOWN = "variety_unknown"
+# menu and crops
+BTN_MENU_REGISTER_CROP, BTN_MENU_MY_CROPS, BTN_MENU_HELP, BTN_MENU = "menu_register_crop", "menu_my_crops", "menu_help", "menu"
+CROP_VIEW_PREFIX, CROPS_PAGE_PREFIX = "cropview_", "croppage_"
+CROP_EDIT_PREFIX, CROP_DELETE_PREFIX = "cropedit_", "cropdel_"
+CROP_DELETE_YES_PREFIX, BTN_CROP_DELETE_NO = "cropdelyes_", "cropdel_no"
+BTN_FARMER_UPDATE, BTN_REAPPLY = "farmer_update", "farmer_reapply"
+# identity (kept from the earlier flow)
 BTN_NAME_CHANGE, BTN_ID_REUPLOAD = "name_change", "id_reupload"  # name check: mismatch choices
 BTN_SELFIE_NEW = "selfie_new"  # face check mismatch: [Take a new selfie] (the other choice is BTN_ID_REUPLOAD)
-BTN_IDENTITY_START = "identity_start"
 IDTYPE_PREFIX, IDTYPE_NONE = "idtype_", "idtype_none"
-LANG_PREFIX = "lang_"
 
-WELCOME = (
-    "Welcome to Ezina! 🌱 We help farmers connect with buyers looking for produce. "
-    "Would you like to register your farm? It's free."
-)
+# ------------------------------------------------------------------ builder
+def ask(
+    body: str,
+    *,
+    choices: list[tuple[str, str, str | None]] | None = None,
+    skip: bool = False,
+    list_label: str = "Choose",
+) -> Reply:
+    """One question with only its own answer options (+ Skip on optional steps): buttons when they fit, else a list."""
+    options = (choices or []) + ([(BTN_SKIP, "Skip", None)] if skip else [])
+    if not options:
+        return Reply(body)
+    if len(options) <= 3:
+        return Reply(body, buttons=[Button(i, t) for i, t, _ in options])
+    rows = [ListRow(i, t[:24], d) for i, t, d in options][:10]
+    return Reply(body, list_rows=rows, list_button_label=list_label)
 
-UNSUPPORTED_MEDIA = (
-    "Sorry, I can only read text, locations and photos for now. "
-    "Please send your answer as a text message."
-)
 
-FALLBACK_AI_DOWN = "Sorry, I'm having a little trouble understanding right now. Let's try again."
+def _opt(options: list[tuple[str, str, str | None]]) -> list[tuple[str, str, str | None]]:
+    return [(f"{CHOICE_PREFIX}{c}", t, d) for c, t, d in options]
+
+
+# ------------------------------------------------------------------ welcome / consent
+WELCOME = "Welcome to Ezina! 🌱 We connect farmers with buyers looking for produce. Registering is free."
 
 
 def consent_reply() -> Reply:
     return Reply(
         body=(
-            "Great! To register, we'll save your name, farm details, location and photos "
-            "so buyers can find you. To verify you, we'll also ask for a photo of your ID card and a selfie. "
-            "These are kept private and used only for verification. Do you agree?"
+            f"{WELCOME}\n\n"
+            "To register, we'll save your name, farmer type and address. You can also share a photo of your ID "
+            "and a selfie so our team can verify you; these are kept private and used only for verification. "
+            "Once you're approved, you can register your crops so buyers can find them.\n\nDo you agree?"
         ),
-        buttons=[Button(BTN_CONSENT_YES, "Agree"), Button(BTN_CONSENT_NO, "Not now")],
+        buttons=[Button(BTN_CONSENT_YES, "Yes, I agree"), Button(BTN_CONSENT_NO, "No")],
     )
 
 
-def language_reply(settings: Settings) -> Reply:
-    rows = [ListRow(f"{LANG_PREFIX}{code}", name[:24]) for code, name in settings.supported_languages.items()]
-    return Reply(body="Which language would you like to use?", list_rows=rows[:10], list_button_label="Languages")
+CONSENT_DECLINED = "No problem. We haven't saved any of your details. Message us any time if you change your mind."
 
 
-def _crops_display(crops: list[str]) -> str:
-    return ", ".join(c[:1].upper() + c[1:] for c in crops)
+# ------------------------------------------------------------------ farmer registration questions
+def _org_word(d: Draft) -> str:
+    return {"group": "group", "cooperative": "cooperative"}.get(d.farmer_type or "", "organization")
 
 
-def area_display(draft: Draft) -> str:
-    if draft.cultivation_area is None or not draft.area_unit:
-        return ""
-    return f"{draft.cultivation_area:g} {UNIT_LABEL.get(draft.area_unit, draft.area_unit)}"
+ADDRESS_QUESTION = (
+    "What is your address? Please type your village/town, area and county. For example: _Kiamba Village, Njoro, Nakuru_"
+)
 
 
-def stage_reply(stage: Stage, draft: Draft, settings: Settings) -> Reply:
-    """Default question for a stage."""
-    if stage == Stage.START:
-        return Reply(WELCOME)
-    if stage == Stage.CONSENT:
-        return consent_reply()
-    if stage == Stage.SELECT_LANGUAGE:
-        return language_reply(settings)
-    if stage == Stage.COLLECT_NAME:
-        return Reply("May I know your full name?")
-    if stage == Stage.COLLECT_COUNTRY:
-        return Reply("Which country is your farm in?")
-    if stage == Stage.COLLECT_FARM_DETAILS:
-        return address_prompt(draft)
-    if stage == Stage.COLLECT_CROPS:
-        return Reply("What crops do you grow at the moment?")
-    if stage == Stage.COLLECT_CULTIVATION_AREA:
-        return Reply("About how much land do you use for farming? For example: *5 acres* or *2 hectares*.")
-    if stage == Stage.COLLECT_GPS_LOCATION:
-        return location_prompt()
-    if stage == Stage.COLLECT_ID_DOCUMENT:
-        return id_prompt(draft, settings)
-    if stage == Stage.COLLECT_SELFIE:
-        return selfie_prompt(draft)
-    if stage == Stage.COLLECT_FARM_PHOTOS:
-        return photo_prompt("farm", BTN_FARMPHOTO_SKIP)
-    if stage == Stage.COLLECT_CROP_PHOTOS:
-        return photo_prompt("crops", BTN_CROPPHOTO_SKIP)
-    if stage == Stage.REVIEW_REGISTRATION:
-        return review_reply(draft)
-    return Reply("How can I help you today?")
+def farmer_step_reply(step: Step, d: Draft) -> Reply:
+    s = step
+    if s == Step.NAME:
+        return ask("What is your full name?")
+    if s == Step.FARMER_TYPE:
+        return ask("What type of farmer are you?", choices=_opt(farmer_flow.type_options()), list_label="Farmer type")
+    if s == Step.FARMER_TYPE_OTHER:
+        return ask("Please describe what type of farmer you are, in a few words.")
+    if s == Step.ADDRESS:
+        return ask(ADDRESS_QUESTION)
+    if s == Step.ORG_NAME:
+        return ask(f"What is the name of your {_org_word(d)}?")
+    if s == Step.LEGAL_STRUCTURE:
+        return ask(f"What is the legal structure of your {_org_word(d)}?", choices=_opt(farmer_flow.legal_options(d)),
+                   list_label="Legal structure")
+    if s == Step.REG_NUMBER:
+        return ask(f"What is the registration number of your {_org_word(d)}? If it isn't registered or you don't "
+                   "have the number, tap Skip.", skip=True)
+    if s == Step.MEMBER_COUNT:
+        return ask(f"How many members does your {_org_word(d)} have? Please type a number, for example *25*.")
+    if s == Step.APPLICANT_ROLE:
+        return ask(f"What is your role in the {_org_word(d)}? For example: _Chairperson_, _Secretary_, _Manager_.")
+    if s == Step.ORG_CERTIFICATE:
+        return ask("Please send a photo or PDF of the registration certificate: tap 📎 (Attach) → Camera, Gallery "
+                   "or Document. You can also skip this.", skip=True)
+    if s == Step.COLLECT_ID_DOCUMENT:
+        return id_prompt(d)
+    if s == Step.COLLECT_SELFIE:
+        return selfie_prompt(d)
+    return farmer_review_reply(d)
 
 
-# Optional steps (location, farm photo, crop photo) are all asked the same way:
-# how to send it with the 📎 button + a single "Skip for now" button.
-SKIP_LABEL = "Skip for now"
-
-
-def photo_prompt(what: str, skip_id: str) -> Reply:
-    return Reply(
-        body=(
-            f"Please send a photo of your {what}: tap 📎 (Attach) → Camera or Gallery. "
-            "You can skip for now and send it later when you are at the farm."
-        ),
-        buttons=[Button(skip_id, SKIP_LABEL)],
-    )
-
-
-def location_prompt(extra: str = "") -> Reply:
-    return Reply(
-        body=(
-            f"{extra}Please share your farm location: tap 📎 (Attach) → Location → "
-            "*Send your current location*, ideally while you are at the farm. "
-            "You can skip for now and share it later when you are there."
-        ).strip(),
-        buttons=[Button(BTN_LOC_SKIP, SKIP_LABEL)],
-    )
-
-
-def address_question(country: str | None) -> str:
-    """The first address question: wording, a short instruction and an example for the farmer's country."""
-    fmt = address_flow.format_for(country)
-    return "\n".join(["What is the full address of your farm?", fmt.instruction, f"For example: _{fmt.example}_"])
-
-
-def address_followup(missing: list[str]) -> str:
-    return f"Thanks! What is the *{address_flow.join_parts(missing)}* of your farm? Please send only that part."
-
-
-def address_prompt(draft: Draft) -> Reply:
-    """Ask for the address, or (after an incomplete answer) only for the parts that are still missing."""
-    if draft.address_missing:
-        return Reply(address_followup(draft.address_missing))
-    return Reply(address_question(draft.country))
-
-
+# ------------------------------------------------------------------ identity (ID document + selfie)
 ID_RECEIVED = "Thank you, your ID has been received ✅."
 NAME_CHECK_HOLD = "Thank you! Checking your ID, this takes a few seconds…"
-NAME_NOT_FOUND = (
-    "I couldn't read the name on that photo. Please take a clearer photo of the ID: lay it flat in good light "
-    "with all 4 corners showing."
+ID_SEND_PHOTO = "Please send a clear photo of your ID: tap 📎 (Attach) → Camera or Gallery. A PDF also works."
+ID_TOO_SMALL = (
+    "That photo of the ID is too small to read. Please take the photo in good light, with the whole card filling the "
+    "screen. You can also send it as a Document for better quality."
 )
-ID_SEND_PHOTO = "Please send a photo of your ID: tap 📎 (Attach) → Camera or Gallery."
+NAME_NOT_READ = "Thank you, your ID has been received ✅. The Ezina team will check the details on it."
 NAME_CHECK_GIVE_UP = "Thank you. The Ezina team will review your ID and contact you if anything more is needed."
 NAME_ASK = "Please type your full name exactly as it is written on your ID."
 NAME_INVALID = "Sorry, that doesn't look like a name. Please type your full name exactly as it is written on your ID."
@@ -159,35 +145,30 @@ def name_mismatch_reply(given_name: str | None) -> Reply:
     )
 
 
-def id_prompt(draft: Draft, settings: Settings) -> Reply:
-    """ID type list (filtered by country), then the front / back photo request. Never asks for a number."""
+def id_prompt(draft: Draft) -> Reply:
+    """The ID photo request (Kenya: the National ID only, so no type list). Never asks for a number."""
     if draft.name_awaiting:
         return Reply(NAME_ASK)
     if draft.name_choice_pending:
         return name_mismatch_reply(draft.full_name)
-    lang = draft.preferred_language
-    if not draft.id_type:
-        rows = [ListRow(f"{IDTYPE_PREFIX}{t.code}", t.name(lang)[:24]) for t in identity_flow.id_types(draft.country)]
+    if not draft.id_type:  # a country with several ID types: choose one first
+        rows = [ListRow(f"{IDTYPE_PREFIX}{t.code}", t.name()[:24]) for t in identity_flow.id_types(draft.id_country)]
         rows.append(ListRow(IDTYPE_NONE, "I don't have any", "I don't have any of these"))
-        rows.append(ListRow(BTN_ID_LATER, "Send later"))
-        return Reply(
-            body="Now, to verify you, which ID card can you share? It is kept private and used only for verification.",
-            list_rows=rows, list_button_label="Choose ID",
-        )
-    t = identity_flow.find_type(draft.country, draft.id_type)
-    name = t.name(lang) if t else "ID"
+        rows.append(ListRow(BTN_SKIP, "Skip"))
+        return Reply(body="Now, to verify you, which ID card can you share? It is kept private and used only for "
+                     "verification.", list_rows=rows[:10], list_button_label="Choose ID")
+    t = identity_flow.find_type(draft.id_country, draft.id_type)
+    name = t.name() if t else "ID"
     side = "back" if draft.id_front_doc else "front"
     lines = [
-        f"Please send a clear photo of the *{side}* of your {name}: tap 📎 (Attach) → Camera or Gallery. "
-        "Put it on a flat surface in good light, with all 4 corners showing."
+        f"Now, to verify you, please send a clear photo of the *{side}* of your {name}: tap 📎 (Attach) → Camera "
+        "or Gallery (a PDF also works: 📎 → Document). Lay it flat in good light, with all 4 corners showing.",
+        "It is kept private and used only for verification. Please don't type the ID number.",
+        "This step is optional: you can tap Skip.",
     ]
     if t and t.mask and side == "front":
-        lines.append("Before you take the photo, please *cover the first 8 digits* of the number.")
-    lines.append("Please don't type the ID number, I only need the photo.")
-    return Reply(
-        body="\n".join(lines),
-        buttons=[Button(BTN_ID_LATER, "Send later"), Button(BTN_ID_CHANGE, "Change ID type")],
-    )
+        lines.insert(1, "Before you take the photo, please *cover the first 8 digits* of the number.")
+    return ask("\n".join(lines), skip=True)
 
 
 SELFIE_RECEIVED = "Thank you, your selfie has been received ✅."
@@ -205,11 +186,9 @@ FACE_NEW_SELFIE = (
     "with your face clearly visible."
 )
 FACE_ID_UNCLEAR = (
-    "The photo on your ID isn't clear enough for me. Please send a clearer photo of the front of your ID "
-    "(or a different ID)."
+    "The photo on your ID isn't clear enough for me. Please send a clearer photo of the front of your ID."
 )
 FACE_CHECK_GIVE_UP = "Thank you. The Ezina team will review your photos and contact you if anything more is needed."
-
 
 # One specific tip for the retry message, chosen from the selfie quality warnings (first match in this order wins).
 # The farmer is never told a score or a threshold.
@@ -223,7 +202,6 @@ _FACE_TIPS = (
 
 
 def face_tip(warnings: list[str] | None) -> str | None:
-    """The one retry tip for these selfie quality warnings, or None."""
     have = set(warnings or [])
     return next((tip for code, tip in _FACE_TIPS if code in have), None)
 
@@ -241,162 +219,344 @@ def selfie_prompt(draft: Draft) -> Reply:
     if draft.face_choice_pending:
         return face_mismatch_reply()
     challenge = f" and {identity_flow.challenge_text(draft.selfie_challenge)}" if draft.selfie_challenge else ""
-    return Reply(
-        body=(
-            "Last step for verification: please send a *new selfie*: tap 📎 (Attach) → Camera and take it now "
-            f"with your front camera{challenge}. "
-            "Show your face clearly (no sunglasses or cap). It is kept private and used only for verification."
-        ),
-        buttons=[Button(BTN_SELFIE_LATER, "Send later")],
+    return ask(
+        "Please send a *new selfie*: tap 📎 (Attach) → Camera and take it now with your front camera"
+        f"{challenge}. Show your face clearly (no sunglasses or cap). It is kept private and used only for "
+        "verification. This step is optional: you can tap Skip.",
+        skip=True,
     )
 
 
-def _received(flag: bool) -> str:
-    return "received ✅" if flag else "pending"
-
-
-def review_reply(draft: Draft) -> Reply:
-    lines = ["Here is your registration summary:"]
-    lines.append(f"*Name:* {draft.full_name}")
-    lines.append(f"*Country:* {country_name(draft.country)}")
-    lines.append(f"*Address:* {draft.full_address_text}")
-    if draft.farm_name:
-        lines.append(f"*Farm name:* {draft.farm_name}")
-    lines.append(f"*Crops:* {_crops_display(draft.crops)}")
-    lines.append(f"*Land:* {area_display(draft)}")
-    lines.append("*Location:* received ✅" if draft.has_location else "*Location:* not shared yet")
-    lines.append(f"*ID document:* {_received(draft.id_received)}")
-    lines.append(f"*Selfie:* {_received(draft.selfie_received)}")
-    n_farm, n_crop = len(draft.farm_photo_ids), len(draft.crop_photo_ids)
-    photos = []
-    if n_farm:
-        photos.append(f"{n_farm} farm photo{'s' if n_farm != 1 else ''}")
-    if n_crop:
-        photos.append(f"{n_crop} crop photo{'s' if n_crop != 1 else ''}")
-    lines.append(f"*Photos:* {', '.join(photos) if photos else 'none yet'}")
-    lines.append("")
-    lines.append("Is everything correct?")
-    return Reply(
-        body="\n".join(lines),
-        buttons=[Button(BTN_REVIEW_CONFIRM, "Confirm"), Button(BTN_REVIEW_EDIT, "Edit"), Button(BTN_REVIEW_CANCEL, "Cancel")],
-    )
-
-
-def edit_prompt() -> Reply:
-    return Reply("Sure! What would you like to change? For example: _change land to 4 hectares_. (Your ID, selfie and photos can't be changed.)")
-
-
-def confirm_field_reply(field_label: str, value_text: str) -> Reply:
-    return Reply(
-        f"Just to be sure: your {field_label} is *{value_text}*. Is that right?",
-        buttons=[Button(BTN_YES, "Yes"), Button(BTN_NO, "No")],
-    )
-
-
-def cancel_confirm_reply() -> Reply:
-    return Reply(
-        "Do you want to stop your registration? Your saved answers will be removed.",
-        buttons=[Button(BTN_CANCEL_YES, "Yes, cancel"), Button(BTN_CANCEL_NO, "No, continue")],
-    )
-
-
-def validation_error_reply(field: str, example: str) -> Reply:
-    nice = {
-        "full_name": "your name",
-        "country": "the country",
-        "full_address_text": "the address",
-        "crops": "your crops",
-        "cultivation_area": "the land size",
-        "area_unit": "the land size",
-        "preferred_language": "the language",
-    }.get(field, "that")
-    return Reply(f"Sorry, I couldn't understand {nice}. Please try again, for example: *{example}*")
-
-
-ADDRESS_NOT_GPS = (
-    "Thank you, I've noted that. To save the exact farm location I need the WhatsApp location pin "
-    "(please don't type coordinates): tap 📎 (Attach) → Location → *Send your current location*."
-)
-
-REGISTERED_SUBMITTED = (
-    "Thank you for registering with Ezina. Your farmer registration has been submitted and is pending "
-    "verification. Our team will contact you once the verification process is complete."
-)
-
-
-def submitted_reply(id_received: bool, selfie_received: bool) -> Reply:
-    """After confirmation. Verification only starts once both the ID document and the selfie are received."""
-    if id_received and selfie_received:
-        return Reply(REGISTERED_SUBMITTED)
-    missing = " and ".join(x for x, ok in (("ID document photo", id_received), ("selfie", selfie_received)) if not ok)
-    return Reply(
-        "Thank you for registering with Ezina. Your farmer registration has been submitted. "
-        f"To start verification we still need your {missing}. Verification starts once we receive it. "
-        "Tap *Send now* whenever you are ready.",
-        buttons=[Button(BTN_IDENTITY_START, "Send now")],
-    )
-
-
-IDENTITY_COMPLETE = (
-    "Thank you! We have everything we need. Your registration is now pending verification. "
-    "Our team will contact you once the verification process is complete."
-)
-IDENTITY_PARTIAL = "Thank you! Verification will start once we receive the remaining item."
-IDENTITY_ALREADY = "We already have your ID document and selfie. Our team will contact you about verification."
 ID_NUMBER_REFUSED = "For your safety please don't type ID numbers. I only need a photo of the ID card."
-ID_FIRST_CHOOSE_TYPE = "First, please choose which ID card you want to send."
+REG_NUMBER_REDACTED = (
+    "For safety, numbers with 8 or more digits are removed from messages. If your registration number is that long, "
+    "please tap Skip: the Ezina team will read it from the certificate."
+)
 SELFIE_NOT_FILE = "For the selfie I need a live photo from your front camera, not a file."
-ID_DEFERRED = "No problem, you can send it later. Just message us when you are ready."
+ID_DEFERRED = "No problem, you can skip this."
 ID_NEEDS_HELP = "Thank you. That is okay, someone from the Ezina team will help you with this step."
 SELFIE_NEW_CHALLENGE = "That took a little long, so here is a new challenge."
 
-CANCELLED_DONE = "Your registration has been cancelled and your saved answers removed. Message us any time to start again."
-NOT_NOW = "No problem! Message us whenever you're ready to register."
+
+# ------------------------------------------------------------------ farmer review
+def _identity_line(status: IdentityStatus) -> str:
+    return {
+        IdentityStatus.RECEIVED: "received ✅",
+        IdentityStatus.DEFERRED: "skipped",
+        IdentityStatus.NEEDS_HELP: "the Ezina team will help",
+        IdentityStatus.NOT_PROVIDED: "not sent",
+    }[status]
+
+
+def farmer_summary_lines(d: Draft) -> list[str]:
+    ftype = farmer_flow.option_label(farmer_flow.type_options(), d.farmer_type)
+    if d.farmer_type == "other" and d.farmer_type_other:
+        ftype = f"Other ({d.farmer_type_other})"
+    lines = [
+        f"*Name:* {d.full_name}",
+        f"*Farmer type:* {ftype}",
+        f"*Address:* {address_label(d)}",
+    ]
+    if farmer_flow.is_org(d):
+        lines += [
+            f"*Organization:* {d.org_name}",
+            f"*Legal structure:* {farmer_flow.option_label(farmer_flow.legal_options(d), d.legal_structure)}",
+            f"*Registration number:* {d.registration_number or 'not given'}",
+            f"*Members:* {d.member_count}",
+            f"*Your role:* {d.applicant_role}",
+            f"*Certificate:* {'received ✅' if d.org_certificate_media else 'not sent'}",
+        ]
+    lines += [
+        f"*ID document:* {_identity_line(identity_flow.id_status(d))}",
+        f"*Selfie:* {_identity_line(identity_flow.selfie_status(d))}",
+    ]
+    return lines
+
+
+def address_label(d: Draft) -> str:
+    if d.address_text:
+        return d.address_text + (" (location pin shared)" if d.address_lat is not None else "")
+    return "location pin shared ✅" if d.address_lat is not None else "not given"
+
+
+def farmer_review_reply(d: Draft) -> Reply:
+    body = "\n".join(["Please check your details:", "", *farmer_summary_lines(d), "", "Is everything correct?"])
+    return Reply(body, buttons=[Button(BTN_SUBMIT, "Submit"), Button(BTN_EDIT, "Edit"), Button(BTN_CANCEL, "Cancel")])
+
+
+def edit_list_reply(groups: list[str], labels: dict[str, str]) -> Reply:
+    rows = [ListRow(f"{EDIT_PREFIX}{g}", labels[g][:24]) for g in groups][:9]
+    rows.append(ListRow(BTN_EDIT_DONE, "Back to summary"))
+    return Reply("What would you like to change?", list_rows=rows, list_button_label="Fields")
+
+
+FARMER_SUBMITTED = (
+    "Thank you! Your farmer registration has been submitted ✅. The Ezina team will review it and message you "
+    "here. Once it's approved, you can register your crops."
+)
+FARMER_RESUBMITTED = "Thank you! Your updated details have been sent to the Ezina team for review ✅."
+
+
+def cancel_confirm_reply(what: str) -> Reply:
+    text = {
+        "farmer": "Cancel this registration? Your answers will be deleted.",
+        "update": "Cancel this update? Your changes will not be saved.",
+        "crop": "Cancel this crop registration? Your answers will be deleted.",
+        "crop_edit": "Cancel these changes to the crop? Your changes will not be saved.",
+    }[what]
+    return Reply(text, buttons=[Button(BTN_CANCEL_YES, "Yes, cancel"), Button(BTN_CANCEL_NO, "No, go back")])
+
+
+FARMER_CANCELLED = "Your registration has been cancelled and your answers deleted. You can start again any time by sending *Hi*."
+MENU_NOT_YET = "The menu is available once your registration has been approved."
+UPDATE_CANCELLED = "Okay, your changes were not saved."
+CROP_CANCELLED = "Okay, this crop was not registered."
+CROP_EDIT_CANCELLED = "Okay, your changes were not saved."
+
+
+def resume_reply() -> Reply:
+    return Reply(
+        "Welcome back! Your registration isn't finished yet. Would you like to continue where you left off, or start over?",
+        buttons=[Button(BTN_RESUME_CONTINUE, "Continue"), Button(BTN_RESUME_RESTART, "Start over")],
+    )
+
+
+FIRST_QUESTION = "This is the first question."
+NOT_UNDERSTOOD = "Sorry, I didn't understand that."
+CHOOSE_OPTION = "Please choose one of the options below."
+CANT_SKIP = "This question can't be skipped."
+WRONG_TYPE = "Sorry, I can't use that here."
+
+
+# ------------------------------------------------------------------ status replies
+UNDER_REVIEW = (
+    "Thank you! Your farmer registration is under review by the Ezina team. We'll message you here as soon as it's "
+    "done. You can register your crops once it's approved."
+)
+
+
+def needs_info_reply(note: str | None, groups: list[str]) -> Reply:
+    what = ", ".join(farmer_flow.GROUP_LABELS.get(g, g) for g in groups) or "your details"
+    note_line = f"\n\n_{note}_" if note else ""
+    return Reply(
+        f"The Ezina team needs a little more information about your registration.{note_line}\n\n"
+        f"Please update: *{what}*.",
+        buttons=[Button(BTN_FARMER_UPDATE, "Update details")],
+    )
+
+
+def rejected_reply(reason: str | None) -> Reply:
+    why = f"\n\nReason: _{reason}_" if reason else ""
+    return Reply(
+        f"Sorry, your farmer registration was not approved.{why}\n\nYou can check your details, change them and apply again.",
+        buttons=[Button(BTN_REAPPLY, "Re-apply")],
+    )
+
+
+# ------------------------------------------------------------------ main menu
+def menu_reply(prefix: str | None = None, *, another: bool = False) -> Reply:
+    body = "What would you like to do?"
+    if prefix:
+        body = f"{prefix}\n\n{body}"
+    register = "Register another" if another else "Register a crop"
+    return Reply(body, buttons=[Button(BTN_MENU_REGISTER_CROP, register), Button(BTN_MENU_MY_CROPS, "My crops"),
+                                Button(BTN_MENU_HELP, "Help")])
+
+
+HELP = (
+    "Here's how Ezina works:\n"
+    "• *Register a crop*: tell us about a crop you grow (one registration per crop). Ezina reviews it before buyers "
+    "can see it.\n"
+    "• *My crops*: see your crops and their status, edit or delete one.\n"
+    "• While answering, you can type *back* to change the previous answer or *cancel* to stop.\n"
+    "• Type *stop* to stop receiving messages."
+)
+CROPS_BLOCKED = "You can register crops once your farmer registration has been approved by the Ezina team."
+CROP_LOCKED = "This crop is part of an active order, so it can't be changed here. Please contact Ezina for help."
+CROP_NOT_FOUND = "I couldn't find that crop. Here are your crops:"
+NO_CROPS = "You haven't registered any crops yet."
+
+
+# ------------------------------------------------------------------ crop registration questions
+def _crop_name(c: CropDraft) -> str:
+    return crop_catalog.display_name(c.crop_id) if c.crop_id else "the crop"
+
+
+def _month_rows(start: date, n: int) -> list[tuple[str, str, str | None]]:
+    out = []
+    for i in range(n):
+        m = v.add_months(start, i)
+        out.append((f"{MONTH_PREFIX}{m.isoformat()[:7]}", m.strftime("%B %Y"), None))
+    return out
+
+
+def crop_step_reply(step: Step, c: CropDraft, *, today: date) -> Reply:
+    s, name = step, _crop_name(c)
+    if s == Step.CROP_NAME:
+        return ask("Which crop do you want to register? Please type its name, for example: _maize_, _beans_ or "
+                   "_avocado_.")
+    if s == Step.CROP_PICK:
+        choices = [(f"{CROP_PREFIX}{cid}", crop_catalog.display_name(cid)[:20], None) for cid in c.crop_candidates]
+        return Reply("Which crop do you mean? Tap one, or type the name again.",
+                     buttons=[Button(i, t) for i, t, _ in choices[:3]])
+    if s == Step.FARM_LOCATION:
+        return ask(f"If you are at the {name} field now, please share its location: tap 📎 (Attach) → Location → "
+                   "*Send your current location*. Or tap Skip.", skip=True)
+    if s == Step.AREA_VALUE:
+        return ask(f"How much land is planted with {name}? Please type a number, for example *2.5*.")
+    if s == Step.AREA_UNIT:
+        return ask(f"Is that {units.fmt_number(c.area_value)} acres or hectares?",
+                   choices=_opt(crop_flow.AREA_OPTIONS))
+    if s == Step.VARIETY:
+        return ask(f"Which variety of {name} is it? Type the name, or tap *Don't know*.",
+                   choices=[(BTN_VARIETY_UNKNOWN, "Don't know", None)], skip=True)
+    if s == Step.PLANTING_MONTH:
+        start = v.add_months(v.month_start(today), -6)
+        return ask(f"In which month was the {name} planted (or will it be planted)? Choose a month, or type it, "
+                   "for example *Mar 2026*.", choices=_month_rows(start, 8), list_label="Months")
+    if s == Step.HARVEST_MONTH:
+        start = max(c.planting_month or v.month_start(today), v.month_start(today))
+        return ask(f"In which month do you expect to harvest the {name}? Choose a month, or type it, for example "
+                   "*Aug 2027*.", choices=_month_rows(start, 8), list_label="Months")
+    if s == Step.QTY_VALUE:
+        return ask(f"How much {name} do you expect to harvest? Please type a number, for example *500*. You can add "
+                   "the unit, for example *20 bags*.")
+    if s == Step.QTY_UNIT:
+        return ask(f"Is that {units.fmt_number(c.qty_value)} kg, bags or tonnes?",
+                   choices=_opt(crop_flow.QTY_OPTIONS))
+    if s == Step.KG_PER_BAG:
+        return ask("How many kg does one bag hold? For example *90*.")
+    if s == Step.SALE_QTY:
+        unit = units.QTY_LABEL.get(c.qty_unit or "", "")
+        return ask(f"How much of it will be available for sale, in {unit}? Please type a number (at most "
+                   f"{units.fmt_number(c.qty_value)}), or *all*.")
+    if s == Step.CROP_PHOTOS:
+        n, need = len(c.photo_ids), crop_flow.PHOTOS_REQUIRED
+        if n:  # some received: say so and ask only for the rest (never the full request again)
+            more = need - n
+            return ask(f"Photo {n} of {need} received 📷. Please send {more} more photo{'s' if more != 1 else ''} "
+                       f"of the {name}.")
+        return ask(f"Please send *{need} photos* of the {name} in the field: tap 📎 (Attach) → Camera or Gallery. "
+                   "You can pick both at once.")
+    return crop_review_reply(c)
+
+
+def crop_summary_lines(c: CropDraft) -> list[str]:
+    unit = units.QTY_LABEL.get(c.qty_unit or "", "")
+    if c.variety_unknown:
+        variety = "Don't know"
+    elif c.variety_text:
+        variety = c.variety_text
+    else:
+        variety = "not given"
+    qty = f"{units.fmt_number(c.qty_value)} {unit}"
+    if c.qty_unit == "bag" and c.kg_per_bag:
+        qty += f" of {units.fmt_number(c.kg_per_bag)} kg"
+    return [
+        f"*Crop:* {_crop_name(c)}",
+        f"*Farm location:* {'shared ✅' if c.has_location else 'not shared'}",
+        f"*Area planted:* {units.fmt_number(c.area_value)} {units.AREA_LABEL.get(c.area_unit or '', '')}",
+        f"*Variety:* {variety}",
+        f"*Planting month:* {v.month_label(c.planting_month)}",
+        f"*Expected harvest:* {v.month_label(c.harvest_month)}",
+        f"*Expected quantity:* {qty}",
+        f"*For sale:* {units.fmt_number(c.sale_value)} {unit}",
+        f"*Photos:* {len(c.photo_ids)} received" if c.photo_ids else "*Photos:* kept",
+    ]
+
+
+def crop_review_reply(c: CropDraft) -> Reply:
+    body = "\n".join(["Please check the crop details:", "", *crop_summary_lines(c), "", "Is everything correct?"])
+    return Reply(body, buttons=[Button(BTN_SUBMIT, "Submit"), Button(BTN_EDIT, "Edit"), Button(BTN_CANCEL, "Cancel")])
+
+
+def planting_warning_reply(month: date) -> Reply:
+    return Reply(
+        f"{month.strftime('%B %Y')} is more than 2 years ago. Is that right?",
+        buttons=[Button(BTN_YES, "Yes, that's right"), Button(BTN_NO, "No, change it")],
+    )
+
+
+NO_CROP_MATCH = "Sorry, I couldn't find that crop in our list. Please check the spelling and type it again."
+
+
+def crop_submitted(name: str) -> str:
+    return f"Thank you! Your {name} registration has been submitted ✅. Ezina will review the crop and let you know."
+
+
+def crop_edit_saved(name: str, back_to_review: bool) -> str:
+    extra = " Ezina will review the crop again before buyers can see it." if back_to_review else ""
+    return f"Your changes to {name} have been saved ✅.{extra}"
+
+
+# ------------------------------------------------------------------ my crops
+STATUS_LABEL = {
+    "draft": "Draft",
+    "pending_review": "Pending review",
+    "needs_info": "Needs info",
+    "approved": "Approved ✅",
+    "rejected": "Not approved",
+}
+
+
+def crop_row_description(area_ha: float, harvest: date, status: str) -> str:
+    return f"{units.fmt_number(round(area_ha, 2))} ha · Harvest {v.month_label(harvest)} · {STATUS_LABEL.get(status, status)}"
+
+
+def crop_detail_body(crop, *, editable: bool) -> str:
+    """Details of a stored crop registration (a CropRegistration row)."""
+    c = CropDraft(
+        crop_id=crop.crop_id, latitude=crop.latitude, longitude=crop.longitude, area_value=crop.area_value,
+        area_unit=crop.area_unit, variety_text=crop.variety_other_text, variety_unknown=crop.variety_unknown,
+        planting_month=crop.planting_month, harvest_month=crop.expected_harvest_month, qty_value=crop.expected_qty_value,
+        qty_unit=crop.expected_qty_unit, kg_per_bag=crop.kg_per_bag, sale_value=crop.sale_qty_value,
+    )
+    lines = crop_summary_lines(c)[:-1]
+    lines.append(f"*Status:* {STATUS_LABEL.get(crop.status, crop.status)}")
+    if crop.status in ("needs_info", "rejected") and crop.review_note:
+        lines.append(f"*Note from Ezina:* _{crop.review_note}_")
+    if not editable:
+        lines += ["", CROP_LOCKED]
+    return "\n".join(lines)
+
+
+def delete_confirm_reply(crop_id, name: str) -> Reply:
+    return Reply(
+        f"Are you sure you want to delete your {name} registration? Buyers will no longer see it.",
+        buttons=[Button(f"{CROP_DELETE_YES_PREFIX}{crop_id}", "Yes, delete"), Button(BTN_CROP_DELETE_NO, "No")],
+    )
+
+
+def crop_deleted(name: str) -> str:
+    return f"Your {name} registration has been deleted."
+
+
+# ------------------------------------------------------------------ Ops decisions (notifications)
+def farmer_decision_text(status: FarmerStatus, note: str | None, groups: list[str] | None = None) -> str:
+    if status == FarmerStatus.APPROVED:
+        return "Good news! Your Ezina farmer registration has been approved ✅. You can now register your crops."
+    if status == FarmerStatus.REJECTED:
+        return "Sorry, your Ezina farmer registration was not approved." + (f"\n\nReason: _{note}_" if note else "")
+    what = ", ".join(farmer_flow.GROUP_LABELS.get(g, g) for g in groups or []) or "your details"
+    return ("The Ezina team needs a little more information about your registration."
+            + (f"\n\n_{note}_" if note else "") + f"\n\nPlease update: *{what}*.")
+
+
+def crop_decision_text(status: str, crop_name: str, note: str | None, groups: list[str] | None = None) -> str:
+    if status == "approved":
+        return f"Good news! Your {crop_name} registration has been approved ✅."
+    if status == "rejected":
+        return f"Sorry, your {crop_name} registration was not approved." + (f"\n\nReason: _{note}_" if note else "")
+    what = ", ".join(crop_flow.GROUP_LABELS.get(g, g) for g in groups or []) or "the details"
+    return (f"The Ezina team needs a little more information about your {crop_name} registration."
+            + (f"\n\n_{note}_" if note else "") + f"\n\nPlease update: *{what}*.")
+
+
+# ------------------------------------------------------------------ misc
+UNSUPPORTED_MEDIA = "Sorry, I can't read that kind of message. Please answer with text or the buttons."
 OPTED_OUT = "You have been unsubscribed and won't receive more messages from Ezina. Send START any time to rejoin."
 OPTED_IN = "Welcome back! You'll receive messages from Ezina again."
 HANDOFF = "I'm passing you to a member of the Ezina team. They will contact you here soon."
 RATE_LIMITED = "You are sending messages very quickly. Please wait a moment and try again."
 GENERIC_ERROR = "Sorry, something went wrong on our side. Please send your message again in a moment."
-REVIEW_NO_MEDIA_EDIT = (
-    "Your ID document, selfie and photos can't be changed here. You can edit your other details "
-    "(name, country, farm name, address, crops, land size, language) or tap Confirm."
-)
-REVIEW_COUNTRY_LOCKED = (
-    "The country can't be changed here because it no longer matches your ID document. "
-    "You can edit your other details or tap Confirm."
-)
-REGISTER_FIRST = "To do that, please register first. Would you like to register your farm now? It's free."
-NOT_YET = "That feature is coming soon. For now I can help you with your registration and its status."
-FINISH_FIRST = "Let's finish your registration first, then we can do that."
-
-
-def welcome_back(name: str | None) -> str:
-    return f"Welcome back{', ' + name.split()[0] if name else ''}! Let's continue your registration."
-
-
-def status_text(registration_status: str, verification_status: str, kind: str) -> str:
-    reg = {
-        "NOT_STARTED": "You have not started registering yet.",
-        "IN_PROGRESS": "Your registration is in progress and not yet submitted.",
-        "SUBMITTED": "Your registration has been submitted.",
-        "CANCELLED": "Your registration was cancelled.",
-    }.get(registration_status, "I could not find your registration.")
-    ver = {
-        VerificationStatus.NOT_SUBMITTED: "",
-        VerificationStatus.PENDING: "Verification is pending. Our team will contact you when it is done.",
-        VerificationStatus.VERIFIED: "Your farm has been verified by the Ezina team. ✅",
-        VerificationStatus.REJECTED: "Your verification was not approved. Our team will contact you with details.",
-        VerificationStatus.NEEDS_MORE_INFO: "Our team needs a little more information from you. They will contact you.",
-    }.get(VerificationStatus(verification_status), "")
-    if kind == "registration":
-        return reg
-    return ver or "Verification has not started yet because registration is not submitted."
-
-
-def verification_notification(status: str, notes: str | None) -> str:
-    base = {
-        "VERIFIED": "Good news! Your Ezina farmer registration has been verified. ✅",
-        "REJECTED": "Your Ezina verification was not approved.",
-        "NEEDS_MORE_INFO": "The Ezina team needs a little more information to complete your verification.",
-    }[status]
-    return f"{base} {notes}".strip() if notes else base
+FALLBACK_AI_DOWN = "Sorry, I didn't catch that."

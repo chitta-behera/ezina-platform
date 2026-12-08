@@ -1,7 +1,8 @@
 """Identity images (ID document photos, selfies): download, Python checks, private storage, deletion.
 
-Python decides whether an image is acceptable: MIME type, size, minimum resolution and a SHA-256 that no
-earlier identity image (from any farmer) has used. No model looks at the image here. The images are stored in a
+Python decides whether an image is acceptable: the type read from the bytes (never WhatsApp's mime_type or the file
+name), size, a minimum resolution that only rejects images too small to read (IDENTITY_MIN_IMAGE_PX, shorter side;
+the second too-small upload is accepted anyway) and a SHA-256 that no earlier identity image (from any farmer) has used. No model looks at the image here. The images are stored in a
 separate private bucket/prefix and are never given to Claude, never linked by URL and never captioned.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ from app.enums import FaceCheckStatus, IdentityDocStatus, IdentityKind, NameChec
 from app.models import IdentityDocument
 from app.services import name_match
 from app.services.doc_extract_service import DocExtractService
+from app.services.file_types import EXTENSION, JPEG, PDF, PNG, WEBP, sniff_mime
 from app.services.face_verify_service import (
     FaceResult,
     FaceVerifyError,
@@ -35,8 +37,7 @@ from app.services.whatsapp_service import WhatsAppError, WhatsAppService
 from app.workflows import messages as M
 
 log = logging.getLogger("ezina.identity")
-_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf"}
-_PIL_MIME = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+_PIL_MIME = {"JPEG": JPEG, "PNG": PNG, "WEBP": WEBP}
 
 
 class IdentityRejected(Exception):
@@ -51,8 +52,32 @@ def _what(kind: IdentityKind) -> str:
     return "your face" if kind == IdentityKind.SELFIE else "the ID card"
 
 
-def inspect_image(data: bytes, mime: str, kind: IdentityKind, min_px: int) -> dict:
-    """Python-only quality checks on the bytes. Returns the check results, or raises IdentityRejected."""
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) of an image, or None when it cannot be opened."""
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            return img.size
+    except Exception:
+        return None
+
+
+def webp_to_png(data: bytes) -> bytes:
+    """ezina_id_verify reads JPEG and PNG only: a WebP identity image is stored as PNG."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as img:
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def inspect_image(data: bytes, mime: str, kind: IdentityKind, min_px: int, *, allow_low_res: bool = False) -> dict:
+    """Python-only quality checks on the bytes. Returns the check results, or raises IdentityRejected.
+
+    Only an image whose shorter side is below `min_px` is refused as too small to read, and only while
+    `allow_low_res` is False (the second too-small upload is accepted: the ID is optional and Ops review it)."""
     if mime == "application/pdf":
         if not data.startswith(b"%PDF-"):
             raise IdentityRejected("unreadable", "I couldn't open that file. Please send a clear photo of the ID instead.")
@@ -66,12 +91,18 @@ def inspect_image(data: bytes, mime: str, kind: IdentityKind, min_px: int) -> di
         raise IdentityRejected("unreadable", "I couldn't open that photo. Please take a new photo and send it again.")
     if _PIL_MIME.get(fmt or "") != mime:
         raise IdentityRejected("unreadable", "I couldn't open that photo. Please take a new photo and send it again.")
-    if min(w, h) < min_px:
+    low = min(w, h) < min_px
+    if low and not allow_low_res:
         raise IdentityRejected(
             "low_resolution",
-            f"The photo is too small to read. Please hold the phone closer to {_what(kind)} and take a new photo in good light.",
+            M.ID_TOO_SMALL if kind != IdentityKind.SELFIE else
+            "That selfie is too small to see. Please take it again with your front camera, in good light, with your "
+            "face filling most of the screen.",
         )
-    return {"mime": mime, "width": w, "height": h, "min_px": min_px, "resolution_checked": True}
+    out = {"mime": mime, "width": w, "height": h, "min_px": min_px, "resolution_checked": True}
+    if low:
+        out["low_resolution"] = True  # accepted on the second try; OCR / Ops decide whether it is readable
+    return out
 
 
 class IdentityService:
@@ -90,6 +121,8 @@ class IdentityService:
         attempt: int,
         challenge: int | None = None,
         challenge_issued_at: datetime | None = None,
+        allow_low_res: bool = False,
+        message_type: str | None = None,
     ) -> IdentityDocument:
         existing = (
             await session.execute(select(IdentityDocument).where(IdentityDocument.wa_media_id == media_id))
@@ -97,26 +130,44 @@ class IdentityService:
         if existing:  # idempotent when a message is re-processed after a restart
             return existing
 
-        allowed = set(self.s.identity_allowed_mime)
-        if kind != IdentityKind.SELFIE:
-            allowed |= set(self.s.identity_document_mime)  # an ID may also arrive as a document (image or PDF)
+        # an ID may arrive as a photo, as an image sent as a Document, or as a PDF; a selfie as a photo (any image type)
+        allowed = {JPEG, PNG, WEBP} | ({PDF} if kind != IdentityKind.SELFIE else set())
         try:
             meta = await self.wa.get_media_meta(media_id)
-            mime = (meta.get("mime_type") or "").lower().split(";")[0].strip()
-            if mime not in allowed:  # ezina_id_verify reads JPEG and PNG only: a PDF or any other file is not accepted
-                raise IdentityRejected("mime", (
-                    "Sorry, I can only accept a JPEG or PNG photo. Please send it again."
-                    if kind == IdentityKind.SELFIE else M.ID_SEND_PHOTO))
             if int(meta.get("file_size") or 0) > self.s.identity_max_bytes:
                 raise IdentityRejected("size", "That file is too large. Please send a smaller photo.")
-            data = await self.wa.download_media(meta["url"])
+            data = await self.wa.download_media(meta["url"])  # the full-size file by its media id, never a thumbnail
         except WhatsAppError as e:
             log.error("identity media download failed", extra={"error": str(e)[:200]})
             raise IdentityRejected("download", "Sorry, I couldn't receive that. Please send it again.", False) from e
+        reported = (meta.get("mime_type") or "").lower().split(";")[0].strip()
+        mime = sniff_mime(data)  # the real type, from the bytes
+        size = image_size(data) if mime in (JPEG, PNG, WEBP) else None
+        log.info("identity upload received", extra={
+            "kind": kind.value, "message_type": message_type, "mime": mime, "reported_mime": reported,
+            "bytes": len(data), "width": size[0] if size else None, "height": size[1] if size else None,
+            "attempt": attempt})
         if len(data) > self.s.identity_max_bytes:
             raise IdentityRejected("size", "That file is too large. Please send a smaller photo.")
+        if mime not in allowed:
+            raise IdentityRejected("mime", (
+                "Sorry, I can only accept a photo. Please take a new selfie with your front camera."
+                if kind == IdentityKind.SELFIE else M.ID_SEND_PHOTO))
+        try:
+            if mime == PDF:
+                # ezina_id_verify reads JPEG and PNG only: an ID sent as a PDF is stored as a PNG of its first page,
+                # rendered large enough to read, so the name and face checks run on it exactly as on a photo
+                data, mime = await asyncio.to_thread(pdf_first_page_png, data), PNG
+            elif mime == WEBP:
+                data, mime = await asyncio.to_thread(webp_to_png, data), PNG
+        except Exception as e:
+            log.info("identity file could not be converted", extra={"reason": type(e).__name__})
+            raise IdentityRejected("unreadable", "I couldn't open that file. Please send a clear photo of the ID instead.") from e
 
-        quality = inspect_image(data, mime, kind, self.s.identity_min_image_px)
+        quality = inspect_image(data, mime, kind, self.s.identity_min_image_px, allow_low_res=allow_low_res)
+        log.info("identity image checked", extra={
+            "kind": kind.value, "width": quality.get("width"), "height": quality.get("height"),
+            "low_resolution": bool(quality.get("low_resolution")), "bytes": len(data), "mime": mime})
         digest = hashlib.sha256(data).hexdigest()
         same = (await session.execute(select(IdentityDocument).where(IdentityDocument.sha256 == digest))).scalars().first()
         if same is not None:
@@ -135,7 +186,7 @@ class IdentityService:
                     "earlier_status": same.status})
                 raise IdentityRejected("duplicate", "That photo has already been used. Please take a new photo now.")
 
-        key = f"identity/{farmer_id}/{kind.value.lower()}/{uuid.uuid4()}.{_EXT[mime]}"
+        key = f"identity/{farmer_id}/{kind.value.lower()}/{uuid.uuid4()}.{EXTENSION[mime]}"
         await self.storage.put(key, data, mime)
         doc = IdentityDocument(
             farmer_id=farmer_id, country=country, kind=kind.value, id_document_type=id_document_type,
@@ -203,6 +254,13 @@ class IdentityService:
             return NameCheckStatus.SKIPPED
         doc.name_checked_at = utcnow()
         doc.name_extract_method, doc.name_extract_confidence = out.method, out.confidence
+        if out.status == NameCheckStatus.NOT_FOUND:
+            # OCR could not read a name (blurry, small, a PDF scan...): recorded as an error for the Ops review; the
+            # farmer is not blocked and the image is kept for the face check and the review
+            doc.name_check_status = NameCheckStatus.ERROR.value
+            log.warning("name check: no name read, flagged for operations review",
+                        extra={"reason": out.reason or "name_not_read", "doc": str(doc.id)})
+            return NameCheckStatus.ERROR
         if out.status == NameCheckStatus.ERROR:
             log.warning("name check error: flagged for operations review", extra={"reason": out.reason, "doc": str(doc.id)})
             return NameCheckStatus.ERROR

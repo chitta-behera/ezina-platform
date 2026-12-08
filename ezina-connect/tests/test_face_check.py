@@ -15,16 +15,14 @@ from ezina_id_verify import FaceMatchResult, RekognitionServiceError, Unsupporte
 from PIL import Image
 
 from app.config import Settings
-from app.enums import FaceCheckStatus, Intent
-from app.models import Conversation, IdentityDocument
-from app.schemas.conversation import Draft
+from app.enums import FaceCheckStatus
+from app.models import IdentityDocument
 from app.services import doc_extract_service, face_verify_service
-from app.services.claude_service import build_user_message
 from app.services.doc_extract_service import DocExtractService
 from app.services.face_verify_service import FaceResult, FaceVerifyError, FaceVerifyService, classify
 from app.workflows import messages as M
 from app.workflows import reply_guard
-from tests.conftest import ADMIN_KEY, make_ai, make_image
+from tests.conftest import ADMIN_KEY, make_image
 
 SCORE = "41.3"  # the similarity in the default (mismatch) result: must never reach the farmer
 
@@ -88,7 +86,7 @@ def face(env, monkeypatch):
 
 
 async def draft(env) -> dict:
-    return (await env.conv()).draft
+    return await env.answers()
 
 
 async def rows(env, kind: str) -> list[IdentityDocument]:
@@ -97,8 +95,8 @@ async def rows(env, kind: str) -> list[IdentityDocument]:
 
 async def to_selfie(env):
     """Registration up to the selfie step (a Botswana Omang ID has been accepted)."""
-    await env.run_registration_until("id_front")
-    assert await env.stage() == "COLLECT_SELFIE"
+    await env.register_until("id")
+    assert await env.step() == "COLLECT_SELFIE"
 
 
 async def with_selfie(env):
@@ -257,7 +255,7 @@ async def test_mismatch_offers_two_buttons_with_tips_and_shows_no_score(env, fac
     assert selfie.face_compared_id_document_id == id_front.id and selfie.face_check_attempts == 1
     assert selfie.face_checked_at is not None and selfie.status == "ACCEPTED"
     dr = await draft(env)
-    assert dr["face_choice_pending"] and dr["selfie_doc"] is None and await env.stage() == "COLLECT_SELFIE"
+    assert dr["face_choice_pending"] and dr["selfie_doc"] is None and await env.step() == "COLLECT_SELFIE"
     assert id_front.face_check_status is None  # the face check lives on the selfie row only
 
 
@@ -276,7 +274,7 @@ async def test_matched_continues_and_marks_the_selfie_received(env, face):
     face.verdict(verified=True, similarity=96.0, confidence_band="match")
     await with_selfie(env)
     assert env.graph.texts()[-1].startswith("Thank you, your selfie has been received ✅.")
-    assert await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert await env.step() == "REVIEW"
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "MATCHED" and selfie.face_verified is True and selfie.face_check_attempts == 0
     assert (await draft(env))["selfie_doc"] == str(selfie.id)
@@ -292,10 +290,10 @@ async def test_no_face_in_the_id_asks_for_a_clearer_id_photo_and_supersedes_the_
     assert selfie.face_check_status == "NO_FACE_ID" and selfie.status == "ACCEPTED"
     dr = await draft(env)
     assert dr["id_front_doc"] is None and dr["selfie_doc"] == str(selfie.id) and dr["face_check_attempts"] == 1
-    assert await env.stage() == "COLLECT_ID_DOCUMENT"
+    assert await env.step() == "COLLECT_ID_DOCUMENT"
     face.verdict(verified=True)  # the new ID: the check runs again with it and the selfie already on file
     await env.identity_image()
-    assert len(face.requests) == 2 and await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert len(face.requests) == 2 and await env.step() == "REVIEW"
     new_id = (await rows(env, "ID_FRONT"))[-1]
     assert new_id.status == "ACCEPTED"
     (selfie,) = await rows(env, "SELFIE")
@@ -316,10 +314,10 @@ async def test_no_face_in_the_selfie_asks_for_a_new_one_with_a_new_challenge(env
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "NO_FACE_SELFIE" and selfie.status == "REJECTED"
     dr = await draft(env)
-    assert dr["selfie_doc"] is None and dr["selfie_challenge"] != old and await env.stage() == "COLLECT_SELFIE"
+    assert dr["selfie_doc"] is None and dr["selfie_challenge"] != old and await env.step() == "COLLECT_SELFIE"
     face.verdict(verified=True)
     await env.identity_image()
-    assert await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert await env.step() == "REVIEW"
 
 
 async def test_a_rejected_photo_never_blocks_the_farmer_and_the_reason_is_kept_for_operations(env, face):
@@ -327,7 +325,7 @@ async def test_a_rejected_photo_never_blocks_the_farmer_and_the_reason_is_kept_f
     await with_selfie(env)
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "ERROR" and selfie.face_error_message == "selfie_image_rejected"
-    assert await env.stage() == "COLLECT_FARM_PHOTOS" and (await draft(env))["selfie_doc"] == str(selfie.id)
+    assert await env.step() == "REVIEW" and (await draft(env))["selfie_doc"] == str(selfie.id)
     assert "rejected" not in " ".join(env.graph.texts())
 
 
@@ -344,87 +342,81 @@ async def test_disabled_makes_no_api_call(env, face):
     await with_selfie(env)
     assert face.requests == [] and "Checking your selfie" not in " ".join(env.graph.texts())
     (selfie,) = await rows(env, "SELFIE")
-    assert selfie.face_check_status == "SKIPPED" and await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert selfie.face_check_status == "SKIPPED" and await env.step() == "REVIEW"
 
 
 async def test_the_check_never_verifies_a_farmer(env, face):
     face.verdict(verified=True)
     await with_selfie(env)
-    await env.button("farmphoto_skip")
-    await env.button("cropphoto_skip")
-    await env.button("review_confirm", "Confirm")
+    await env.button("review_submit", "Submit")
     f = await env.farmer()
-    assert f.selfie_status == "RECEIVED" and f.verification_status == "PENDING" and f.verification_status != "VERIFIED"
+    assert f.selfie_status == "RECEIVED" and f.face_match_status == "MATCHED"
+    assert f.status == "pending_review"  # advisory only: Ops still decide
 
 
 # ------------------------------------------------------------------ 5. flow: PDF ID
-async def test_a_pdf_id_front_stored_earlier_is_converted_to_a_png_before_matching(env, face):
-    # PDFs are refused now; an ID stored as a PDF before that is still converted (enable PDFs to create one here)
-    env.c.settings.identity_document_mime = ("image/jpeg", "image/png", "application/pdf")
-    await env.run_registration_until("id_type")
+async def test_a_pdf_id_is_stored_as_png_and_the_png_is_matched(env, face):
+    await env.register_until("address")
     await env.document(mime="application/pdf", data=real_pdf())
-    assert await env.stage() == "COLLECT_SELFIE"
+    assert await env.step() == "COLLECT_SELFIE"
     await env.identity_image()
     (req,) = face.requests
     assert req[0].startswith(b"\x89PNG") and b"%PDF" not in req[0]
     (id_front,) = await rows(env, "ID_FRONT")
-    assert id_front.mime_type == "application/pdf"  # what is stored is untouched
+    assert id_front.mime_type == "image/png"
 
 
-async def test_a_pdf_that_cannot_be_converted_skips_the_check(env, face):
-    env.c.settings.identity_document_mime = ("image/jpeg", "image/png", "application/pdf")
-    await env.run_registration_until("id_type")
+async def test_a_pdf_that_cannot_be_converted_is_refused_and_nothing_is_matched(env, face):
+    await env.register_until("address")
     await env.document(mime="application/pdf")  # the test PDF is not a renderable document
+    assert await rows(env, "ID_FRONT") == [] and "couldn't open that file" in env.graph.texts()[-1]
+    await env.button("nav_skip", "Skip")
     await env.identity_image()
     assert face.requests == []
     (selfie,) = await rows(env, "SELFIE")
-    assert selfie.face_check_status == "SKIPPED" and selfie.face_error_message == "pdf_conversion_failed"
-    assert await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert selfie.face_check_status == "PENDING_ID" and await env.step() == "REVIEW"
 
 
 # ------------------------------------------------------------------ 6. flow: no ID yet, then the ID arrives
-async def test_no_accepted_id_yet_is_pending_id_and_runs_when_the_id_is_accepted(env, face):
-    face.verdict(verified=True)
-    await env.run_registration_until("location")
-    await env.button("id_later", "Send later")
+async def _skip_id_then_selfie(env):
+    await env.register_until("address")
+    await env.button("nav_skip", "Skip")
     await env.identity_image()  # the selfie, with no ID on file
+
+
+async def test_no_accepted_id_yet_is_pending_id_and_runs_when_the_id_is_added_at_the_review(env, face):
+    face.verdict(verified=True)
+    await _skip_id_then_selfie(env)
     assert face.requests == [] and "Checking your selfie" not in " ".join(env.graph.texts())
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "PENDING_ID" and selfie.face_compared_id_document_id is None
-    assert await env.stage() == "COLLECT_FARM_PHOTOS" and "selfie has been received" in env.graph.texts()[-1]
-    await env.button("farmphoto_skip")
-    await env.button("cropphoto_skip")
-    await env.button("review_confirm", "Confirm")
-    f = await env.farmer()
-    assert f.selfie_status == "RECEIVED" and f.id_document_status == "DEFERRED" and f.verification_status == "NOT_SUBMITTED"
-
-    await env.button("identity_start", "Send now")  # later: the farmer sends the ID
-    await env.button("idtype_PASSPORT", "Passport")
+    assert await env.step() == "REVIEW" and "selfie has been received" in env.graph.texts()[-1]
+    await env.button("review_edit", "Edit")
+    await env.list_reply("edit_id_document", "ID document")
     await env.identity_image()
     assert len(face.requests) == 1  # ran automatically once the ID was accepted
     (selfie,) = await rows(env, "SELFIE")
     (id_front,) = await rows(env, "ID_FRONT")
     assert selfie.face_check_status == "MATCHED" and selfie.face_compared_id_document_id == id_front.id
+    assert await env.step() == "REVIEW"
+    await env.button("review_submit", "Submit")
     f = await env.farmer()
-    assert (f.id_document_status, f.selfie_status, f.verification_status) == ("RECEIVED", "RECEIVED", "PENDING")
+    assert (f.id_document_status, f.selfie_status, f.face_match_status) == ("RECEIVED", "RECEIVED", "MATCHED")
 
 
 async def test_a_mismatch_when_the_id_arrives_later_asks_the_farmer_to_choose(env, face):
-    await env.run_registration_until("location")
-    await env.button("idtype_none", "I don't have any")  # NEEDS_HELP
-    await env.identity_image()
-    await env.button("farmphoto_skip")
-    await env.button("cropphoto_skip")
-    await env.button("review_confirm", "Confirm")
-    await env.button("identity_start", "Send now")
-    await env.button("idtype_PASSPORT", "Passport")
-    await env.identity_image()  # the face check runs against the selfie from registration: mismatch
-    assert env.graph.last_buttons() == ["selfie_new", "id_reupload"] and await env.stage() == "COLLECT_SELFIE"
+    await _skip_id_then_selfie(env)
+    await env.button("review_edit", "Edit")
+    await env.list_reply("edit_id_document", "ID document")
+    await env.identity_image()  # the face check runs against the selfie already sent: mismatch
+    assert env.graph.last_buttons() == ["selfie_new", "id_reupload"] and await env.step() == "COLLECT_SELFIE"
     await env.button("selfie_new", "Take a new selfie")
     face.verdict(verified=True)
     await env.identity_image()
+    assert await env.step() == "REVIEW"
+    await env.button("review_submit", "Submit")
     f = await env.farmer()
-    assert (f.id_document_status, f.selfie_status, f.verification_status) == ("RECEIVED", "RECEIVED", "PENDING")
+    assert (f.id_document_status, f.selfie_status, f.face_match_status) == ("RECEIVED", "RECEIVED", "MATCHED")
 
 
 # ------------------------------------------------------------------ 7. flow: the farmer's choices
@@ -436,10 +428,10 @@ async def test_take_a_new_selfie_supersedes_the_old_one_with_a_new_challenge_and
     (old,) = await rows(env, "SELFIE")
     assert old.status == "SUPERSEDED"
     dr = await draft(env)
-    assert dr["selfie_challenge"] != before and not dr["face_choice_pending"] and await env.stage() == "COLLECT_SELFIE"
+    assert dr["selfie_challenge"] != before and not dr["face_choice_pending"] and await env.step() == "COLLECT_SELFIE"
     face.verdict(verified=True)
     await env.identity_image()
-    assert await env.stage() == "COLLECT_FARM_PHOTOS" and len(face.requests) == 2
+    assert await env.step() == "REVIEW" and len(face.requests) == 2
 
 
 async def test_upload_another_id_supersedes_the_id_and_the_new_one_is_compared_with_the_current_selfie(env, face):
@@ -447,18 +439,17 @@ async def test_upload_another_id_supersedes_the_id_and_the_new_one_is_compared_w
     (first_id,) = await rows(env, "ID_FRONT")
     (selfie,) = await rows(env, "SELFIE")
     await env.button("id_reupload", "Upload another ID")
-    assert env.graph.last()["interactive"]["action"].get("sections")  # back to the ID type list
+    assert await env.step() == "COLLECT_ID_DOCUMENT"  # a new ID photo is asked for
     assert await rows(env, "ID_FRONT") == []  # the old ID is deleted
     assert (await draft(env))["selfie_doc"] == str(selfie.id)  # the selfie stays
     face.verdict(verified=True)
-    await env.button("idtype_OMANG", "Omang")
     await env.identity_image()
     assert len(face.requests) == 2
     new_id = (await rows(env, "ID_FRONT"))[-1]
     assert new_id.id != first_id.id and new_id.status == "ACCEPTED"
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "MATCHED" and selfie.face_compared_id_document_id == new_id.id
-    assert selfie.face_check_attempts == 1 and await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert selfie.face_check_attempts == 1 and await env.step() == "REVIEW"
     assert face.requests[0][0] != face.requests[1][0]  # a different ID went out the second time
 
 
@@ -469,20 +460,19 @@ async def test_the_new_id_goes_through_the_name_check_before_the_face_check(env,
 
     async def fake_extract_name(doc_type: str, image: bytes) -> NameResult:
         name_calls.append((doc_type, image))
-        return NameResult(doc_type=doc_type, found=True, full_name="John", method="label", confidence=0.85, warnings=[])
+        return NameResult(doc_type=doc_type, found=True, full_name="John Kamau", method="label", confidence=0.85, warnings=[])
 
     monkeypatch.setattr(doc_extract_service, "extract_name", fake_extract_name)
     s = env.c.settings
     s.doc_extract_enabled = True
     env.c.doc_extract = DocExtractService(s)
-    await with_selfie(env)  # the Omang is name-checked too (botswana_omang); the face check mismatches
-    assert [c[0] for c in name_calls] == ["botswana_omang"] and env.graph.last_buttons() == ["selfie_new", "id_reupload"]
+    await with_selfie(env)  # the ID is name-checked (kenya_id); the face check mismatches
+    assert [c[0] for c in name_calls] == ["kenya_id"] and env.graph.last_buttons() == ["selfie_new", "id_reupload"]
     await env.button("id_reupload", "Upload another ID")
     face.verdict(verified=True)
-    await env.button("idtype_PASSPORT", "Passport")
     await env.identity_image()
-    assert [c[0] for c in name_calls] == ["botswana_omang", "passport"]  # name check first (a passport)
-    assert len(face.requests) == 2 and await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert [c[0] for c in name_calls] == ["kenya_id", "kenya_id"]  # the new ID is name-checked first
+    assert len(face.requests) == 2 and await env.step() == "REVIEW"
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "MATCHED"
 
@@ -495,37 +485,30 @@ async def test_free_text_phrases_are_routed_without_claude(env, face):
     assert len(env.claude.contexts) == calls
 
 
-async def test_free_text_is_interpreted_by_claude(env, face):
+async def test_typed_upload_another_id_is_understood_without_claude(env, face):
     await with_selfie(env)
-    env.claude.push(make_ai(Intent.SUBMIT_IDENTITY_DOCUMENTS, identity_choice="NEW_SELFIE"))
-    await env.text("I'll send another selfie")
-    assert (await rows(env, "SELFIE"))[0].status == "SUPERSEDED" and await env.stage() == "COLLECT_SELFIE"
-    face.verdict()  # mismatch again
-    await env.identity_image()
-    env.claude.push(make_ai(Intent.SUBMIT_IDENTITY_DOCUMENTS, identity_choice="OTHER_ID"))
-    await env.text("can I use my voter ID")
-    assert await rows(env, "ID_FRONT") == [] and await env.stage() == "COLLECT_ID_DOCUMENT"
+    await env.text("upload another id")
+    assert await rows(env, "ID_FRONT") == [] and await env.step() == "COLLECT_ID_DOCUMENT"
+    assert env.claude.contexts == []
 
 
 async def test_other_free_text_shows_the_two_buttons_again(env, face):
     await with_selfie(env)
-    env.claude.push(make_ai(Intent.GREETING))
     await env.text("hello?")
     assert env.graph.last_buttons() == ["selfie_new", "id_reupload"] and (await draft(env))["face_choice_pending"]
 
 
 async def test_stop_is_still_honoured_while_the_choice_is_open(env, face):
     await with_selfie(env)
-    env.claude.push(make_ai(Intent.CANCEL_REGISTRATION))
-    await env.text("cancel registration")
-    assert "stop your registration" in env.graph.texts()[-1].lower()
+    await env.text("cancel")
+    assert env.graph.last_buttons() == ["cancel_yes", "cancel_no"]
 
 
 async def test_photo_or_other_buttons_while_the_choice_is_open_show_the_choice_again(env, face):
     await with_selfie(env)
     await env.identity_image()
     assert env.graph.last_buttons() == ["selfie_new", "id_reupload"] and len(face.requests) == 1
-    await env.button("selfie_later", "Send later")
+    await env.button("name_change", "Change my name")  # a stale button from the ID step
     assert env.graph.last_buttons() == ["selfie_new", "id_reupload"] and not (await draft(env))["selfie_deferred"]
 
 
@@ -533,7 +516,7 @@ async def test_stale_choice_buttons_are_ignored_when_nothing_is_pending(env, fac
     face.verdict(verified=True)
     await with_selfie(env)
     await env.button("selfie_new")
-    assert await env.stage() == "COLLECT_FARM_PHOTOS" and (await rows(env, "SELFIE"))[0].status == "ACCEPTED"
+    assert await env.step() == "REVIEW" and (await rows(env, "SELFIE"))[0].status == "ACCEPTED"
 
 
 # ------------------------------------------------------------------ 8. attempt limit
@@ -546,21 +529,18 @@ async def test_after_the_maximum_attempts_the_team_reviews_and_the_flow_continue
     assert "Ezina team will review your photos" in env.graph.texts()[-1]
     dr = await draft(env)
     assert dr["selfie_needs_help"] and dr["selfie_doc"] is None and not dr["face_choice_pending"]
-    assert await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert await env.step() == "REVIEW"
     selfies = await rows(env, "SELFIE")
     assert [s.status for s in selfies] == ["SUPERSEDED", "SUPERSEDED", "ACCEPTED"]  # all kept for the review
     assert [s.face_check_attempts for s in selfies] == [1, 2, 3]
-    await env.button("farmphoto_skip")
-    await env.button("cropphoto_skip")
-    await env.button("review_confirm", "Confirm")
+    await env.button("review_submit", "Submit")
     f = await env.farmer()
-    assert f.selfie_status == "NEEDS_HELP" and f.verification_status == "NOT_SUBMITTED"
+    assert f.selfie_status == "NEEDS_HELP" and f.status == "pending_review"
 
 
 async def test_attempts_count_new_ids_as_well_as_new_selfies(env, face):
     await with_selfie(env)  # 1: mismatch
     await env.button("id_reupload")
-    await env.button("idtype_OMANG")
     await env.identity_image()  # 2: mismatch with the new ID
     assert env.graph.last_buttons() == ["selfie_new", "id_reupload"]
     await env.button("selfie_new")
@@ -572,24 +552,23 @@ async def test_attempts_count_new_ids_as_well_as_new_selfies(env, face):
 async def test_attempt_limit_is_configurable(env, face):
     env.c.settings.face_verify_max_attempts = 1
     await with_selfie(env)
-    assert (await draft(env))["selfie_needs_help"] and await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert (await draft(env))["selfie_needs_help"] and await env.step() == "REVIEW"
 
 
-async def test_the_running_total_survives_into_the_later_identity_flow(env, face):
+async def test_the_running_total_survives_into_a_needs_info_update(env, face):
     face.verdict(verified=True)
-    await env.run_registration_until("location")
-    await env.button("id_later", "Send later")
-    await env.identity_image()
-    await env.button("farmphoto_skip")
-    await env.button("cropphoto_skip")
-    await env.button("review_confirm", "Confirm")
+    await _skip_id_then_selfie(env)
+    await env.button("review_submit", "Submit")
     async with env.c.db.sessionmaker() as s, s.begin():  # two failed checks are already on the selfie's row
         (selfie,) = [d for d in await env.all(IdentityDocument) if d.kind == "SELFIE"]
         (await s.get(IdentityDocument, selfie.id)).face_check_attempts = 2
+    f = await env.farmer()
+    r = await env.client.post(f"/api/admin/farmers/{f.id}/review", headers={"X-API-Key": ADMIN_KEY},
+                              json={"action": "request_info", "fields": ["id_document"], "note": "Please add your ID"})
+    assert r.status_code == 200
     face.verdict()  # mismatch
-    await env.button("identity_start", "Send now")
-    assert (await draft(env))["face_check_attempts"] == 2
-    await env.button("idtype_PASSPORT")
+    await env.button("farmer_update", "Update details")
+    assert (await draft(env))["face_check_attempts"] == 2 and await env.step() == "COLLECT_ID_DOCUMENT"
     await env.identity_image()  # the third failure ends it
     assert "Ezina team will review your photos" in env.graph.texts()[-1]
 
@@ -598,50 +577,23 @@ async def test_the_running_total_survives_into_the_later_identity_flow(env, face
 async def test_scores_never_reach_logs_claude_prompts_or_farmer_messages(env, face, caplog):
     with caplog.at_level(logging.DEBUG, logger="ezina"):
         await with_selfie(env)
-        env.claude.push(make_ai(Intent.GREETING))
         await env.text("hello?")
         await env.button("selfie_new")
         await env.identity_image()
-    assert env.claude.contexts
-    for ctx in env.claude.contexts:
-        prompt = build_user_message(ctx)
-        for secret in (SCORE, "90.0", "aws-rekognition", "no_match"):
-            assert secret not in prompt
+    assert env.claude.contexts == []  # the registration never calls Claude
+    assert SCORE not in str(await draft(env))
     for secret in (SCORE, "90.0", "no_match", "aws-rekognition"):
         assert secret not in app_log_text(caplog)
         assert secret not in " ".join(env.graph.texts())
 
 
-async def test_non_english_mismatch_wording_comes_from_claude_and_is_guarded(env, face):
-    await to_selfie(env)
-    async with env.c.db.sessionmaker() as s, s.begin():
-        conv = await s.get(Conversation, (await env.conv()).id)
-        conv.draft = {**conv.draft, "preferred_language": "tn"}
-    env.claude.push(make_ai(text="Selfie ya gago ga e tshwane le setshwantsho sa ID. Tlhopha tsela."))
-    await env.identity_image()
-    assert env.graph.texts()[-1].startswith("Selfie ya gago ga e tshwane") and env.graph.last_buttons() == ["selfie_new", "id_reupload"]
-    ctx = env.claude.contexts[-1]
-    assert ctx.mode == "compose" and "face_check" in ctx.saved_summary
-    assert SCORE not in build_user_message(ctx)
-
-
-async def test_unsafe_non_english_wording_falls_back_to_the_template(env, face):
-    await to_selfie(env)
-    async with env.c.db.sessionmaker() as s, s.begin():
-        conv = await s.get(Conversation, (await env.conv()).id)
-        conv.draft = {**conv.draft, "preferred_language": "tn"}
-    env.claude.push(make_ai(text="Your ID is fake. Send your ID number 1234567890123 now."))
-    await env.identity_image()
-    assert env.graph.texts()[-1].startswith("Your selfie doesn't seem to match the photo on your ID")
-
-
 def test_the_reply_guard_allows_a_face_match_statement_only_when_python_supplied_the_result():
     text = "Your selfie does not seem to match the photo on your ID."
-    assert reply_guard.check_reply(text, Draft()) == (False, "judges_identity_document")
-    assert reply_guard.check_reply(text, Draft(), face_result_supplied=True) == (True, "ok")
+    assert reply_guard.check_reply(text) == (False, "judges_identity_document")
+    assert reply_guard.check_reply(text, face_result_supplied=True) == (True, "ok")
     # calling an ID fake stays forbidden even then
-    assert reply_guard.check_reply("Your ID is fake.", Draft(), face_result_supplied=True)[0] is False
-    assert reply_guard.check_reply("The ID card looks fake.", Draft(), face_result_supplied=True)[0] is False
+    assert reply_guard.check_reply("Your ID is fake.", face_result_supplied=True)[0] is False
+    assert reply_guard.check_reply("The ID card looks fake.", face_result_supplied=True)[0] is False
 
 
 async def test_admin_detail_returns_the_face_result_on_the_selfie_row_only(env, face):
@@ -663,7 +615,7 @@ async def test_admin_detail_returns_the_face_result_on_the_selfie_row_only(env, 
 async def test_a_matched_result_stores_everything_and_warnings_do_not_override_it(env, face):
     face.verdict(verified=True, similarity=97.25, confidence_band="match", warnings=["eyes_closed"], selfie_quality_ok=False)
     await with_selfie(env)
-    assert await env.stage() == "COLLECT_FARM_PHOTOS" and env.graph.texts()[-1].startswith("Thank you, your selfie has been received")
+    assert await env.step() == "REVIEW" and env.graph.texts()[-1].startswith("Thank you, your selfie has been received")
     assert "eyes" not in env.graph.texts()[-1].lower()  # a match is never second-guessed to the farmer
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "MATCHED" and selfie.face_verified is True
@@ -712,18 +664,6 @@ async def test_no_face_in_the_selfie_adds_the_tip_too(env, face):
     await with_selfie(env)
     msg = env.graph.texts()[-1]
     assert "take a new selfie now with your front camera" in msg and "take off your sunglasses" in msg
-
-
-async def test_the_tip_is_passed_to_claude_for_non_english_wording_without_scores(env, face):
-    await to_selfie(env)
-    async with env.c.db.sessionmaker() as s, s.begin():
-        conv = await s.get(Conversation, (await env.conv()).id)
-        conv.draft = {**conv.draft, "preferred_language": "tn"}
-    face.verdict(verified=False, warnings=["eyes_closed"])
-    env.claude.push(make_ai(text="Selfie ya gago ga e tshwane le setshwantsho sa ID. Bula matlho. Tlhopha tsela."))
-    await env.identity_image()
-    ctx = env.claude.contexts[-1]
-    assert "Keep your eyes open" in (ctx.reply_target or "") and SCORE not in build_user_message(ctx)
 
 
 async def test_the_selfie_quality_fields_survive_a_later_check(env, face):
@@ -797,7 +737,7 @@ def test_migration_0005_adds_the_face_columns_and_is_reversible(tmp_path):
         c.execute("insert into identity_documents (id, kind, status) values ('a', 'ID_FRONT', 'ACCEPTED')")
         c.execute("insert into identity_documents (id, kind, status) values ('b', 'SELFIE', 'ACCEPTED')")
     assert _alembic(db, "stamp", "0004").returncode == 0
-    r = _alembic(db, "upgrade", "head")
+    r = _alembic(db, "upgrade", "0006")  # (0007 refuses to run while identity_documents has rows)
     assert r.returncode == 0, r.stderr
     assert NEW_COLS <= _ident_cols(db)
     with sqlite3.connect(db) as c:
@@ -834,7 +774,7 @@ async def test_the_same_selfie_can_be_sent_again_after_a_mismatch_and_a_new_self
     face.verdict(verified=True)
     await env.identity_image(data=photo)
     assert "already been used" not in " ".join(env.graph.texts())
-    assert await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert await env.step() == "REVIEW"
     statuses = sorted(s.status for s in await rows(env, "SELFIE"))
     assert statuses == ["ACCEPTED", "SUPERSEDED"]  # the old row stays (it carries the attempt count)
 
@@ -847,7 +787,7 @@ async def test_the_same_selfie_can_be_sent_again_after_no_face_was_found(env, fa
     assert "new selfie" in env.graph.texts()[-1]
     face.verdict(verified=True)
     await env.identity_image(data=photo)
-    assert "already been used" not in " ".join(env.graph.texts()) and await env.stage() == "COLLECT_FARM_PHOTOS"
+    assert "already been used" not in " ".join(env.graph.texts()) and await env.step() == "REVIEW"
 
 
 async def test_another_farmers_selfie_photo_is_still_refused(env, face):
@@ -862,4 +802,4 @@ async def test_another_farmers_selfie_photo_is_still_refused(env, face):
             mime_type="image/jpeg", size_bytes=len(photo), sha256=hashlib.sha256(photo).hexdigest(), quality_result={},
             attempt=1, status="ACCEPTED", face_check_attempts=0))
     await env.identity_image(data=photo)
-    assert "already been used" in env.graph.texts()[-1] and await env.stage() == "COLLECT_SELFIE"
+    assert "already been used" in env.graph.texts()[-1] and await env.step() == "COLLECT_SELFIE"

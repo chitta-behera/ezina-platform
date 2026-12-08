@@ -1,68 +1,113 @@
 from enum import StrEnum
 
 
-class RegistrationStatus(StrEnum):
-    NOT_STARTED = "NOT_STARTED"
-    IN_PROGRESS = "IN_PROGRESS"
-    SUBMITTED = "SUBMITTED"
-    CANCELLED = "CANCELLED"
+class FarmerStatus(StrEnum):
+    """farmers.status: one status for the farmer registration and its Ops review."""
+    IN_PROGRESS = "in_progress"
+    PENDING_REVIEW = "pending_review"
+    NEEDS_INFO = "needs_info"
+    APPROVED = "approved"
+    REJECTED = "rejected"
 
 
-class VerificationStatus(StrEnum):
-    NOT_SUBMITTED = "NOT_SUBMITTED"
-    PENDING = "PENDING"
-    VERIFIED = "VERIFIED"
-    REJECTED = "REJECTED"
-    NEEDS_MORE_INFO = "NEEDS_MORE_INFO"
+class CropStatus(StrEnum):
+    """crop_registrations.status"""
+    DRAFT = "draft"
+    PENDING_REVIEW = "pending_review"
+    NEEDS_INFO = "needs_info"
+    APPROVED = "approved"
+    REJECTED = "rejected"
 
 
-class Stage(StrEnum):
-    START = "START"
+class FarmerType(StrEnum):
+    INDIVIDUAL = "individual"
+    GROUP = "group"
+    COOPERATIVE = "cooperative"  # Agricultural cooperative / FPO
+    COMMERCIAL = "commercial"  # Commercial farm / agribusiness
+    OTHER = "other"
+
+
+class ReviewEntity(StrEnum):
+    FARMER = "farmer"
+    CROP = "crop"
+
+
+class ReviewAction(StrEnum):
+    APPROVE = "approve"
+    REJECT = "reject"
+    REQUEST_INFO = "request_info"
+
+
+class ChangeType(StrEnum):
+    """crop_registration_history.change_type"""
+    SUBMIT = "submit"
+    EDIT = "edit"
+    DELETE = "delete"
+
+
+class MediaOwner(StrEnum):
+    FARMER = "farmer"
+    CROP = "crop"
+
+
+class MediaPurpose(StrEnum):
+    """media.purpose. ID documents and selfies are kept in identity_documents (private storage), not here."""
+    CROP_PHOTO = "crop_photo"
+    ORG_CERTIFICATE = "org_certificate"
+
+
+class Flow(StrEnum):
+    """conversation_sessions.current_flow"""
+    FARMER_REGISTRATION = "farmer_registration"
+    FARMER_UPDATE = "farmer_update"  # needs_info fields, or re-applying after a rejection
+    CROP_REGISTRATION = "crop_registration"
+    CROP_EDIT = "crop_edit"
+
+
+class Step(StrEnum):
+    """conversation_sessions.current_step"""
+    # farmer registration
     CONSENT = "CONSENT"
-    SELECT_LANGUAGE = "SELECT_LANGUAGE"
-    COLLECT_NAME = "COLLECT_NAME"
-    COLLECT_COUNTRY = "COLLECT_COUNTRY"
-    COLLECT_FARM_DETAILS = "COLLECT_FARM_DETAILS"
-    COLLECT_CROPS = "COLLECT_CROPS"
-    COLLECT_CULTIVATION_AREA = "COLLECT_CULTIVATION_AREA"
-    COLLECT_GPS_LOCATION = "COLLECT_GPS_LOCATION"
+    NAME = "NAME"
+    FARMER_TYPE = "FARMER_TYPE"
+    FARMER_TYPE_OTHER = "FARMER_TYPE_OTHER"
+    ADDRESS = "ADDRESS"  # the farmer's address: typed text or a location pin (farmers.address_*)
+    ORG_NAME = "ORG_NAME"
+    LEGAL_STRUCTURE = "LEGAL_STRUCTURE"
+    REG_NUMBER = "REG_NUMBER"
+    MEMBER_COUNT = "MEMBER_COUNT"
+    APPLICANT_ROLE = "APPLICANT_ROLE"
+    ORG_CERTIFICATE = "ORG_CERTIFICATE"
     COLLECT_ID_DOCUMENT = "COLLECT_ID_DOCUMENT"
     COLLECT_SELFIE = "COLLECT_SELFIE"
-    COLLECT_FARM_PHOTOS = "COLLECT_FARM_PHOTOS"
-    COLLECT_CROP_PHOTOS = "COLLECT_CROP_PHOTOS"
-    REVIEW_REGISTRATION = "REVIEW_REGISTRATION"
-    COMPLETED = "COMPLETED"
-    # control states
-    HUMAN_HANDOFF = "HUMAN_HANDOFF"
-    CANCELLED = "CANCELLED"
+    REVIEW = "REVIEW"
+    # crop registration
+    CROP_NAME = "CROP_NAME"
+    CROP_PICK = "CROP_PICK"
+    FARM_LOCATION = "FARM_LOCATION"
+    AREA_VALUE = "AREA_VALUE"
+    AREA_UNIT = "AREA_UNIT"
+    VARIETY = "VARIETY"
+    PLANTING_MONTH = "PLANTING_MONTH"
+    HARVEST_MONTH = "HARVEST_MONTH"
+    QTY_VALUE = "QTY_VALUE"
+    QTY_UNIT = "QTY_UNIT"
+    KG_PER_BAG = "KG_PER_BAG"
+    SALE_QTY = "SALE_QTY"
+    CROP_PHOTOS = "CROP_PHOTOS"
+    CROP_REVIEW = "CROP_REVIEW"
 
 
 class Intent(StrEnum):
+    """What Claude reports for free text at the main menu (the only place Claude is used)."""
     GREETING = "GREETING"
-    REGISTER_FARMER = "REGISTER_FARMER"
-    PROVIDE_INFORMATION = "PROVIDE_INFORMATION"
-    CORRECT_INFORMATION = "CORRECT_INFORMATION"
-    CONFIRM = "CONFIRM"
-    DENY = "DENY"
-    CANCEL_REGISTRATION = "CANCEL_REGISTRATION"
-    UPDATE_PROFILE = "UPDATE_PROFILE"
-    ADD_FARM = "ADD_FARM"
-    ADD_CROP = "ADD_CROP"
-    UPDATE_CROP = "UPDATE_CROP"
-    SHARE_HARVEST_AVAILABILITY = "SHARE_HARVEST_AVAILABILITY"
-    CHECK_REGISTRATION_STATUS = "CHECK_REGISTRATION_STATUS"
-    CHECK_VERIFICATION_STATUS = "CHECK_VERIFICATION_STATUS"
+    REGISTER_CROP = "REGISTER_CROP"
+    VIEW_CROPS = "VIEW_CROPS"
+    CHECK_STATUS = "CHECK_STATUS"
     REQUEST_HUMAN_SUPPORT = "REQUEST_HUMAN_SUPPORT"
     OPT_OUT = "OPT_OUT"
     GENERAL_QUESTION = "GENERAL_QUESTION"
-    SUBMIT_IDENTITY_DOCUMENTS = "SUBMIT_IDENTITY_DOCUMENTS"
     UNKNOWN = "UNKNOWN"
-
-
-class DocumentType(StrEnum):
-    FARM_PHOTO = "FARM_PHOTO"
-    CROP_PHOTO = "CROP_PHOTO"
-    OTHER = "OTHER"
 
 
 class IdentityStatus(StrEnum):
@@ -70,7 +115,7 @@ class IdentityStatus(StrEnum):
     NOT_PROVIDED = "NOT_PROVIDED"
     RECEIVED = "RECEIVED"
     NEEDS_HELP = "NEEDS_HELP"  # too many failed attempts, or no usable ID: operations follow-up
-    DEFERRED = "DEFERRED"  # farmer chose "Send later"
+    DEFERRED = "DEFERRED"  # farmer skipped the step
 
 
 class IdentityKind(StrEnum):
@@ -126,9 +171,3 @@ class DeliveryStatus(StrEnum):
     DELIVERED = "delivered"
     READ = "read"
     FAILED = "failed"
-
-
-class HarvestReadiness(StrEnum):
-    READY_NOW = "READY_NOW"
-    WITHIN_2_WEEKS = "WITHIN_2_WEEKS"
-    LATER = "LATER"

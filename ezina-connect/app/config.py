@@ -33,15 +33,22 @@ class Settings(BaseSettings):
     whatsapp_graph_api_version: str = "v21.0"
     whatsapp_max_retries: int = 4
     whatsapp_retry_base_delay: float = 1.0
-    # Approved templates used outside the 24h window (optional)
+    # Approved templates for Ops-decision notifications outside the 24h window (optional; empty = no fallback, the
+    # notification is then only delivered inside the window). Body parameters and quick-reply buttons: see README.
     whatsapp_template_language: str = "en"
-    whatsapp_template_verification: str = ""  # one body param: status text
+    whatsapp_template_farmer_approved: str = ""  # no params; quick reply "Register a crop"
+    whatsapp_template_farmer_rejected: str = ""  # {{1}} reason
+    whatsapp_template_farmer_needs_info: str = ""  # {{1}} note; quick reply "Update details"
+    whatsapp_template_crop_approved: str = ""  # {{1}} crop name
+    whatsapp_template_crop_rejected: str = ""  # {{1}} crop name, {{2}} reason
+    whatsapp_template_crop_needs_info: str = ""  # {{1}} crop name, {{2}} note; quick reply "Edit crop" (dynamic payload)
 
     # --- Database ---
     database_url: str = "sqlite+aiosqlite:///./ezina_dev.db"
 
     # --- Admin ---
     admin_api_key: SecretStr = SecretStr("")
+    admin_file_url_ttl_seconds: int = 3600  # signed file links in the admin API / Ops dashboard
     ops_webhook_url: str = ""  # optional: POSTed on human handoff
 
     # --- Media ---
@@ -59,11 +66,14 @@ class Settings(BaseSettings):
 
     # --- Identity verification (ID document + selfie) ---
     identity_max_attempts: int = 3  # failed uploads per image before NEEDS_HELP
-    identity_min_image_px: int = 600  # minimum length of the shorter side
+    # shorter side below this is too small to read: refused once with a tip, accepted on the second try
+    identity_min_image_px: int = 500
     identity_max_bytes: int = 10 * 1024 * 1024
-    identity_allowed_mime: tuple[str, ...] = ("image/jpeg", "image/png")  # ezina_id_verify reads JPEG and PNG only
-    identity_document_mime: tuple[str, ...] = ("image/jpeg", "image/png")  # an ID sent as a document message: image only (no PDF)
+    # an ID sent as a document message: image or PDF (a PDF is stored as a PNG of its first page)
+    certificate_mime: tuple[str, ...] = ("image/jpeg", "image/png", "image/webp", "application/pdf")
     selfie_challenge_ttl_minutes: int = 10
+    # crop photos sent together arrive as separate messages: after one, wait this long for the next before replying
+    photo_batch_wait_seconds: float = 3.0
 
     # --- ID document name check (ezina_id_verify / AWS Rekognition, called in-process; advisory only) ---
     doc_extract_enabled: bool = False
@@ -76,21 +86,10 @@ class Settings(BaseSettings):
     face_verify_max_attempts: int = 3  # failed face checks (new selfies + new IDs) before NEEDS_HELP
 
     # --- Workflow tuning ---
-    min_farm_photos: int = 1
-    low_confidence_threshold: float = 0.6
     history_limit: int = 10
     rate_limit_per_minute: int = 20
     resume_greeting_after_hours: int = 6
     max_processing_attempts: int = 3
-    supported_languages: dict[str, str] = {
-        "en": "English",
-        "tn": "Setswana",
-        "hi": "Hindi",
-        "mr": "Marathi",
-        "ta": "Tamil",
-        "te": "Telugu",
-        "sw": "Kiswahili",
-    }
 
     # --- Logging / env ---
     log_level: str = "INFO"

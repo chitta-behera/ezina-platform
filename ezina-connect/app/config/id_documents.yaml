@@ -24,8 +24,13 @@ extraction:
     verify_doc_type: "driving_licence"
   OMANG:
     verify_doc_type: "botswana_omang"
+  KENYA_ID:
+    verify_doc_type: "kenya_id"
 
 countries:
+  KE:  # the launch country: only the Kenyan National Identity Card (sent as a photo or a PDF)
+    types:
+      - {code: KENYA_ID, names: {en: "Kenyan National ID card"}, back: false, mask: false}
   IN:
     types:
       - {code: AADHAAR_MASKED, names: {en: "Aadhaar (masked)"}, back: false, mask: true}

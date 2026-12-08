@@ -20,8 +20,9 @@ from app.config import Settings
 from app.database import Base, Database
 from app.enums import Intent
 from app.main import create_app
-from app.models import Conversation, Farm, Farmer, Message
-from app.schemas.ai_response import AIResponse, ExtractedData
+from app.models import ConversationSession, CropRegistration, Farmer
+from app.schemas.ai_response import AIResponse
+from app.services import crop_service
 from app.services.claude_service import ClaudeService
 from app.services.container import Container
 from app.services.media_service import MediaService
@@ -50,22 +51,15 @@ def make_image(size=(800, 800), fmt="JPEG") -> bytes:
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"
 
 
-BW_ADDRESS = "Plot 1234, near Mogoditshane clinic, Mogoditshane, Kweneng District"
-
-
-def make_ai(intent=Intent.PROVIDE_INFORMATION, *, text="", conf=0.95, lang="en", corrections=None,
-            clarify=False, field_conf=None, address_missing=None, identity_choice=None, **extracted) -> AIResponse:
-    return AIResponse(
-        identity_choice=identity_choice,
-        address_missing_parts=address_missing or [],
-        intent=intent, extracted_data=ExtractedData(**extracted), corrections=corrections or [],
-        confidence=conf, field_confidence=field_conf or {}, suggested_response=text, language=lang,
-        requires_clarification=clarify,
-    )
+def make_ai(intent=Intent.GENERAL_QUESTION, *, text="", conf=0.95, lang="en") -> AIResponse:
+    return AIResponse(intent=intent, confidence=conf, suggested_response=text, language=lang)
 
 
 class FakeClaude(ClaudeService):
-    """Returns scripted AIResponses in order (no network). Records the contexts it was given."""
+    """Returns scripted AIResponses in order (no network). Records the contexts it was given.
+
+    Claude is only asked about free text at the main menu, so most tests never script it: an unscripted call fails.
+    """
 
     def __init__(self, settings):
         super().__init__(settings)
@@ -78,7 +72,7 @@ class FakeClaude(ClaudeService):
     async def interpret(self, ctx):
         self.contexts.append(ctx)
         if not self.script:
-            raise AssertionError(f"unscripted Claude call: {ctx.message_text!r} at {ctx.stage}")
+            raise AssertionError(f"unscripted Claude call: {ctx.message_text!r}")
         return self.script.pop(0)
 
 
@@ -179,9 +173,27 @@ class Env:
         self._msg(p)["interactive"]["button_reply"] = {"id": bid, "title": title}
         return await self.post(p)
 
-    async def location(self, wa_id: str = WA_ID, lat=-24.6282, lon=25.9231):
+    async def list_reply(self, rid: str, title: str = "x", wa_id: str = WA_ID):
+        p = self.fixture("interactive_list", wa_id)
+        self._msg(p)["interactive"]["list_reply"] = {"id": rid, "title": title}
+        return await self.post(p)
+
+    async def quick_reply(self, payload: str, text: str = "x", wa_id: str = WA_ID):
+        """A template quick-reply button (type "button", the payload set when the template was sent)."""
+        p = self.fixture("text", wa_id)
+        m = self._msg(p)
+        del m["text"]
+        m["type"], m["button"] = "button", {"payload": payload, "text": text}
+        return await self.post(p)
+
+    async def location(self, wa_id: str = WA_ID, lat=-1.2921, lon=36.8219, name: str | None = "My farm",
+                       address: str | None = "Gaborone"):
         p = self.fixture("location", wa_id)
-        self._msg(p)["location"].update(latitude=lat, longitude=lon)
+        loc = self._msg(p)["location"]
+        loc.update(latitude=lat, longitude=lon, name=name, address=address)
+        for k in ("name", "address"):
+            if loc[k] is None:
+                del loc[k]  # a pin of the current location: WhatsApp sends coordinates only
         return await self.post(p)
 
     async def image(self, wa_id: str = WA_ID, media_id: str = "MEDIA1", ts: int | None = None):
@@ -225,53 +237,100 @@ class Env:
         async with self.c.db.sessionmaker() as s:
             return (await s.execute(select(model).where(*where))).scalars().all()
 
-    async def conv(self, wa_id: str = E164) -> Conversation:
+    async def sess(self, wa_id: str = E164) -> ConversationSession | None:
+        return await self._one(ConversationSession, ConversationSession.phone == wa_id)
+
+    async def step(self, wa_id: str = E164) -> str | None:
+        return (await self.sess(wa_id)).current_step
+
+    async def answers(self, wa_id: str = E164) -> dict:
+        return (await self.sess(wa_id)).answers
+
+    async def crops(self, wa_id: str = E164) -> list[CropRegistration]:
         f = await self.farmer(wa_id)
-        return await self._one(Conversation, Conversation.farmer_id == f.id)
+        return list(await self.all(CropRegistration, CropRegistration.farmer_id == f.id))
 
-    async def stage(self, wa_id: str = E164) -> str:
-        return (await self.conv(wa_id)).stage
+    async def admin(self, method: str, path: str, **kw):
+        return await self.client.request(method, f"/api/admin{path}", headers={"X-API-Key": ADMIN_KEY}, **kw)
 
-    async def run_registration_until(self, step: str) -> None:
-        """Drive the happy path up to a named point (uses scripted Claude)."""
-        ai = self.claude.push
-        await_steps = ["greet", "consent", "name", "country", "address", "crops", "area",
-                       "location", "id_type", "id_front", "selfie", "farm_photo", "crop_skip", "confirm"]
-        idx = await_steps.index(step)
-        for i, s in enumerate(await_steps[: idx + 1]):
-            if s == "greet":
-                ai(make_ai(Intent.GREETING, conf=0.9))
-                await self.text("Hi")
+    # ---- farmer registration (individual farmer, KE)
+    FARMER_STEPS = ["start", "consent", "name", "type", "address", "id", "selfie", "submit"]
+    ADDRESS = "Kiamba Village, Njoro, Nakuru"
+
+    async def register_until(self, point: str, *, skip_identity: bool = False, wa_id: str = WA_ID) -> None:
+        """Drive farmer registration (an individual farmer) through `point` (inclusive)."""
+        for s in self.FARMER_STEPS[: self.FARMER_STEPS.index(point) + 1]:
+            if s == "start":
+                await self.text("Hi", wa_id=wa_id)
             elif s == "consent":
-                await self.text("Yes")
-                await self.button("consent_agree", "Agree")
+                await self.button("consent_yes", "Yes", wa_id=wa_id)
             elif s == "name":
-                ai(make_ai(full_name="John", text="Thank you, John. Which country is your farm in?"))
-                await self.text("John")
-            elif s == "country":
-                ai(make_ai(country="Botswana", text="What is the full address of your farm?"))
-                await self.text("Botswana")
+                await self.text("John Kamau", wa_id=wa_id)
+            elif s == "type":
+                await self.list_reply("opt_individual", "Individual farmer", wa_id=wa_id)
             elif s == "address":
-                ai(make_ai(full_address_text=BW_ADDRESS, text="What crops do you grow at the moment?"))
-                await self.text(BW_ADDRESS)
-            elif s == "crops":
-                ai(make_ai(crops=["maize", "tomatoes"], text="About how much land do you use for farming?"))
-                await self.text("Maize and tomatoes")
-            elif s == "area":
-                ai(make_ai(cultivation_area=5, area_unit="acres", text="Please share your farm location with the pin."))
-                await self.text("5 acres")
+                await self.text(self.ADDRESS, wa_id=wa_id)
+            elif s in ("id", "selfie"):
+                if skip_identity:
+                    await self.button("nav_skip", "Skip", wa_id=wa_id)
+                else:
+                    await self.identity_image(wa_id=wa_id)
+            elif s == "submit":
+                await self.button("review_submit", "Submit", wa_id=wa_id)
+
+    async def approved_farmer(self, wa_id: str = WA_ID) -> Farmer:
+        await self.register_until("submit", skip_identity=True, wa_id=wa_id)
+        f = await self.farmer(to_e164_test(wa_id))
+        r = await self.admin("POST", f"/farmers/{f.id}/review", json={"action": "approve", "ops_user": "ops@test"})
+        assert r.status_code == 200, r.text
+        return await self.farmer(to_e164_test(wa_id))
+
+    # ---- crop registration (maize, 2 acres, 20 bags of 90 kg, 10 bags for sale)
+    CROP_STEPS = ["start", "crop", "location", "area", "unit", "variety", "planting", "harvest", "qty", "qty_unit",
+                  "kg_per_bag", "sale", "photo1", "photo2"]
+
+    async def crop_until(self, point: str, *, planting: str = "", harvest: str = "") -> None:
+        from datetime import date
+        from app.workflows.validators import add_months, month_start
+        today = month_start(date.today())
+        planting = planting or add_months(today, -1).strftime("%Y-%m")
+        harvest = harvest or add_months(today, 3).strftime("%Y-%m")
+        for s in self.CROP_STEPS[: self.CROP_STEPS.index(point) + 1]:
+            if s == "start":
+                await self.button("menu_register_crop", "Register a crop")
+            elif s == "crop":
+                await self.text("Maize")
             elif s == "location":
                 await self.location()
-            elif s == "id_type":
-                await self.button("idtype_OMANG", "Omang")
-            elif s in ("id_front", "selfie"):
+            elif s == "area":
+                await self.text("2")
+            elif s == "unit":
+                await self.button("opt_acre", "Acres")
+            elif s == "variety":
+                await self.text("H614")
+            elif s == "planting":
+                await self.list_reply(f"month_{planting}", planting)
+            elif s == "harvest":
+                await self.list_reply(f"month_{harvest}", harvest)
+            elif s == "qty":
+                await self.text("20")
+            elif s == "qty_unit":
+                await self.button("opt_bag", "Bags")
+            elif s == "kg_per_bag":
+                await self.text("90")
+            elif s == "sale":
+                await self.text("10")
+            elif s in ("photo1", "photo2"):
                 await self.identity_image()
-            elif s == "farm_photo":
-                await self.image()
-            elif s == "crop_skip":
-                await self.button("cropphoto_skip", "Skip for now")
-            elif s == "confirm":
-                await self.button("review_confirm", "Confirm")
+
+    async def register_crop(self) -> CropRegistration:
+        await self.crop_until("photo2")
+        await self.button("review_submit", "Submit")
+        return (await self.crops())[-1]
+
+
+def to_e164_test(wa_id: str) -> str:
+    return "+" + wa_id.lstrip("+")
 
 
 @pytest.fixture
@@ -281,7 +340,10 @@ def settings(tmp_path) -> Settings:
         anthropic_api_key="test", whatsapp_access_token="tok-SECRET", whatsapp_phone_number_id="PNID",
         whatsapp_verify_token=VERIFY_TOKEN, meta_app_secret=APP_SECRET, admin_api_key=ADMIN_KEY,
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}", media_local_dir=str(tmp_path / "media"),
-        whatsapp_retry_base_delay=0, whatsapp_max_retries=3, whatsapp_template_verification="ezina_verification",
+        whatsapp_retry_base_delay=0, whatsapp_max_retries=3, rate_limit_per_minute=1000, photo_batch_wait_seconds=0,
+        whatsapp_template_farmer_approved="farmer_approved", whatsapp_template_farmer_rejected="farmer_rejected",
+        whatsapp_template_farmer_needs_info="farmer_needs_info", whatsapp_template_crop_approved="crop_approved",
+        whatsapp_template_crop_rejected="crop_rejected", whatsapp_template_crop_needs_info="crop_needs_info",
     )
 
 
@@ -292,6 +354,8 @@ async def env(settings):
     db = Database(settings.database_url)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    async with db.sessionmaker() as s, s.begin():
+        await crop_service.sync_master(s)
     wa = WhatsAppService(settings, client=http)
     storage = LocalStorage(settings.media_local_dir)
     claude = FakeClaude(settings)

@@ -1,6 +1,7 @@
 # Ezina Connect – WhatsApp farmer registration
 
-AI-assisted WhatsApp onboarding for the Ezina platform. **Python owns the workflow; Claude owns the language.**
+WhatsApp onboarding for the Ezina platform (Kenya): **Farmer Registration**, then, once Ops approve the farmer,
+**Crop Registration**. **Python owns the workflow**; Claude only reads free text at the main menu.
 
 ```
 Meta ─POST /webhook─▶ verify HMAC ─▶ parse ─▶ INSERT messages (unique wa_message_id) ─▶ 200 OK
@@ -10,24 +11,73 @@ Meta ─POST /webhook─▶ verify HMAC ─▶ parse ─▶ INSERT messages (uni
                                                   ▼
    ConversationService
      ├─ opt-out / handoff / rate-limit / unsupported types
-     ├─ buttons, location, photos  → handled by Python only (no model call)
-     └─ text → ClaudeService (one forced tool → AIResponse) → intent_router → validators
-                → state machine picks the next stage → reply_guard → Claude text OR safe template
+     ├─ routing by farmer status (workflows/routing.py)
+     ├─ open flow → farmer_flow / crop_flow: buttons, typed answers (validators), photos, location → next question
+     └─ main-menu free text only → ClaudeService (one forced tool → intent) → menu action, reply_guard → answer
                                                   ▼
    reply rows written to the outbox (messages.status = queued) in the SAME transaction as the state change
    COMMIT ─▶ flush outbox ─▶ Graph API (retry/backoff, 24h-window check, template fallback) ─▶ wamid saved
 ```
 
-* **Claude never writes anything.** It has a single tool (`record_interpretation`) used only to get guaranteed JSON.
-  Every extracted value is validated in Python before it is saved; Claude's reply is checked by `workflows/reply_guard.py`
-  (claims of verification, promises of buyers/income, requests for ID/bank/OTP/typed coordinates, re-asking collected
-  data). Failing replies are replaced by templates.
-* **Registration status and verification status are separate fields** on the farmer. Only the admin endpoint can
-  verify; confirmation sets `SUBMITTED` + `PENDING` and opens a `verifications` row.
-* **No personal data is stored before consent.** Answers collected during the flow live in `conversations.draft`
-  (JSONB) and become `farmers/farms/farmer_crops` rows only when the farmer confirms the summary.
+* **Claude never writes anything.** It has a single tool (`record_interpretation`) used only to get guaranteed JSON,
+  and only for free text at the main menu. Its answer is checked by `workflows/reply_guard.py`; failing answers are
+  dropped and only the menu is shown.
+* **Only Ops approve.** Farmers and crops are reviewed through the admin API (approve / reject / request info).
+* **No personal data is stored before consent.** The farmer record is created on consent; answers live in
+  `conversation_sessions.answers` until the farmer taps Submit.
 * **Durability:** inbound rows are committed before the 200; unfinished rows (`received`/`processing`) are re-processed at
   startup. Replies use an outbox, so a crash can't lose or double-send a reply.
+
+## Farmer Registration and Crop Registration
+
+### Farmer status and routing
+
+| status | set by | what the farmer gets |
+|---|---|---|
+| (no record) | – | the consent question; nothing is stored until **Yes** |
+| `in_progress` | consent Yes | the next registration question (after a pause: Continue / Start over) |
+| `pending_review` | Submit | "with the Ezina team for review"; crop registration is blocked |
+| `needs_info` | Ops: request_info | Ops' note + [Update details]: only the requested field groups, then resubmit |
+| `rejected` | Ops: reject | the reason + [Re-apply]: earlier answers at the review, edit, resubmit |
+| `approved` | Ops: approve | menu: Register a crop / My crops / Help |
+
+### Farmer Registration
+
+Consent (version + time stored) → full name → farmer type (Individual, Group, Cooperative / FPO, Commercial, Other →
+description) → address (one typed answer, e.g. _Kiamba Village, Njoro, Nakuru_, or a location pin) →
+*organization only*: name, legal structure (filtered by type),
+registration number (optional), members, your role, certificate photo/PDF (optional, checked by Ops by hand) →
+Kenyan National ID photo/PDF (optional; name check) → selfie with a finger challenge (optional; face check) →
+review [Submit] [Edit] [Cancel] → `pending_review`. Language `en` is set and the country comes from the phone number
+(+254 → KE, +91 → IN); neither is asked. A too-small ID photo is refused once with a tip, then accepted; an ID whose
+name can't be read is recorded as name check `ERROR` for Ops and never blocks the farmer.
+
+### Crop Registration (approved farmers only, enforced on the server)
+
+Crop (from `app/config/crops.yaml`; typos offer up to 3 matches) → field location pin (optional) → area + [Acres] /
+[Hectares] → variety / [Don't know] / Skip → planting month (≤ 12 months ahead; confirm if > 24 months ago) → harvest
+month (≥ planting) → expected quantity + [kg] / [Bags] (+ kg per bag) / [Tonnes] → quantity for sale (≤ expected,
+or "all") → exactly 2 photos → review → `pending_review`. Hectares and kg are stored next to the farmer's own units.
+
+**My crops:** list (area, harvest month, status) → details → Edit (a field group, same checks; back to
+`pending_review`, version + 1, history) or Delete (confirm; soft delete, history). Crop status: `pending_review` →
+`approved` | `rejected` | `needs_info`; any edit → `pending_review`. Buyers see only approved crops of approved
+farmers that are not deleted (`crop_service.buyer_visible_crops()`).
+
+**On every question:** one question per message with only its own options (Skip on optional steps). No Back /
+Cancel buttons: Cancel is a button only on the review (then *Yes, cancel* / *No, go back*). Typing *back*, *cancel*
+or *menu* still works. Anything unexpected asks the same question again.
+
+**Uploads and previews:** the type of every upload (certificate, ID, selfie, crop photos; sent as a photo or as a
+Document) is read from the file's bytes. The admin API returns a signed, expiring link and a `preview` kind (image /
+pdf / download) for each file; files are served with their real `Content-Type` and `Content-Disposition: inline`.
+Open `http://localhost:8000/ops`, paste `ADMIN_API_KEY`, and review farmers and crops with previews.
+
+### Ops review and notifications
+
+Inside the 24h window the farmer gets an interactive message; outside it the template named in `.env`
+(`WHATSAPP_TEMPLATE_FARMER_APPROVED/_REJECTED/_NEEDS_INFO`, `WHATSAPP_TEMPLATE_CROP_APPROVED/_REJECTED/_NEEDS_INFO`;
+see `docs/ezina-spec.md` G for parameters and quick replies). Create and approve them in Meta first.
 
 ## Layout
 
@@ -37,7 +87,9 @@ ezina-connect/app/
   api/        webhook.py whatsapp.py (internal send) admin.py dependencies.py
   services/   whatsapp_service claude_service conversation_service message_processor
               farmer_service media_service storage_service rate_limiter ops_notifier container
-  workflows/  state_machine farm_flow farmer_registration intent_router validators reply_guard messages
+  services/   + crop_service review_service identity_service doc_extract_service face_verify_service
+  workflows/  routing farmer_flow crop_flow identity_flow crop_catalog validators units reply_guard messages
+  config/     id_documents.yaml crops.yaml
   models/ schemas/ prompts/farmer_assistant.txt
 ezina-connect/migrations/   Alembic        ezina-connect/tests/   pytest (+ fixtures/ sample Meta payloads)
 ezina_id_verify/  ID verification (AWS Rekognition): name extraction + face match; ezina_id_verify/tests/  pytest
@@ -84,12 +136,18 @@ Replying outside the 24h window needs an approved template (see `WHATSAPP_TEMPLA
 ```bash
 # send a message (inside the 24h window the farmer must have written to you in the last 24h)
 curl -X POST localhost:8000/api/whatsapp/send -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
-     -d '{"to":"+26771234567","text":"Hello from Ezina"}'
-# list farmers awaiting verification
-curl -H "X-API-Key: $ADMIN_API_KEY" "localhost:8000/api/admin/farmers?verification_status=PENDING"
-# verify (notifies the farmer; uses the template if the 24h window is closed)
+     -d '{"to":"+254712345678","text":"Hello from Ezina"}'
+# farmers awaiting review
+curl -H "X-API-Key: $ADMIN_API_KEY" "localhost:8000/api/admin/farmers?status=pending_review"
+# approve / reject (note required) / request_info (fields from GET /api/admin/review-fields); notifies the farmer
 curl -X POST -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
-     localhost:8000/api/admin/farmers/<id>/verification -d '{"status":"VERIFIED","notes":"Visited","reviewer":"ops1"}'
+     localhost:8000/api/admin/farmers/<id>/review -d '{"action":"approve","ops_user":"ops1"}'
+# crops awaiting review, and the same review call for a crop
+curl -H "X-API-Key: $ADMIN_API_KEY" "localhost:8000/api/admin/crops?status=pending_review"
+curl -X POST -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+     localhost:8000/api/admin/crops/<id>/review -d '{"action":"request_info","fields":["photos"],"note":"Blurry"}'
+# what buyers may see
+curl -H "X-API-Key: $ADMIN_API_KEY" "localhost:8000/api/admin/crops?visible_to_buyers=true"
 # release a human handoff
 curl -X POST -H "X-API-Key: $ADMIN_API_KEY" localhost:8000/api/admin/farmers/<id>/handoff/release
 ```
@@ -98,7 +156,7 @@ The admin API and `/api/whatsapp/send` are **disabled (503) while `ADMIN_API_KEY
 Replay a sample webhook without Meta (sign the body with your app secret):
 
 ```bash
-BODY=$(sed 's/__WA_ID__/26771234567/;s/__MSG_ID__/wamid.TEST1/;s/__TS__/'$(date +%s)'/' ezina-connect/tests/fixtures/text.json)
+BODY=$(sed 's/__WA_ID__/254712345678/;s/__MSG_ID__/wamid.TEST1/;s/__TS__/'$(date +%s)'/' ezina-connect/tests/fixtures/text.json)
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$META_APP_SECRET" | sed 's/^.* //')
 curl -X POST localhost:8000/webhook -H "X-Hub-Signature-256: sha256=$SIG" -H "Content-Type: application/json" -d "$BODY"
 ```
@@ -254,21 +312,25 @@ cd ezina-connect && pytest
 pytest ezina_id_verify      # the ID verification module
 ```
 Anthropic and Meta are mocked (scripted `FakeClaude`, `httpx.MockTransport`); the DB is a temporary SQLite file.
-Covers: webhook verification/signatures, text/location/image/interactive/unsupported messages, media download+storage,
-status callbacks (never regress), duplicates, out-of-order messages, startup recovery, intent routing, structured-output
-validation/retry/fallback, validators, reply guard, the full registration run, multi-answer messages, corrections at
-review, pause/resume after a day, typed address instead of a location pin, cancel, opt-out, handoff, 24h window +
-template fallback, send retries / expired token, admin verification + notification, anonymisation, log masking.
+Covers: webhook verification/signatures, message types, media storage, status callbacks, duplicates, out-of-order
+messages, startup recovery; validators and unit conversions; routing by status and the server-side crop block; both
+flows end to end (Back/Skip/Cancel, edit, resume, unexpected input); My crops edit/delete/history; Ops review +
+notifications (template quick replies); buyer visibility; uploads by byte type and previews; ID, name check and face
+check; migrations (0007 and 0008 refuse
+non-empty tables); Claude structured output; 24h window, retries, anonymisation, log masking.
 
 ## Behaviour notes / decisions
 
-* **LangChain / LangGraph are intentionally not used.** The workflow is a small deterministic state machine plus one
+* **Migration `0008`** replaces farmers' county / sub-county / village with `address_text` / `address_lat` /
+  `address_lng`; it stops, changing nothing, while any farmer still has a county / sub-county / village value.
+* **Migration `0007`** reshapes the old tables (renames, drops `farms`/`harvests`) and migrates no data: delete the
+  test rows first; it stops, changing nothing, if any affected table has rows.
+* **LangChain / LangGraph are intentionally not used.** The workflow is a small deterministic step logic plus one
   Anthropic SDK call; a framework would add indirection without helping. (Easy to add later if you need it.)
 * **Retries:** Claude calls use the SDK's built-in exponential backoff (429 / 5xx / overloaded; `CLAUDE_MAX_RETRIES`).
   Invalid structured output is retried once, then Python falls back to a templated message.
 * **Per-farmer ordering** uses an in-process lock plus `pg_advisory_xact_lock` (works behind PgBouncer transaction pooling).
-* **Templated messages (consent, summary, buttons, fallbacks) are English-only.** Claude's conversational replies follow the
-  farmer's language. Translate `workflows/messages.py` for each language you launch (especially the consent text).
+* **All messages are English (Kenya launch).** Translate `workflows/messages.py` before adding a language.
 * **Rate limiting is in-process** (`RATE_LIMIT_PER_MINUTE`); use Redis if you run several replicas.
 * The initial Alembic revision creates all tables from the models; generate later revisions with `--autogenerate`
   against PostgreSQL.
@@ -282,10 +344,10 @@ template fallback, send retries / expired token, admin verification + notificati
 | 1 | Webhook, signatures, dedupe, durable processing, ordering | done |
 | 1 | WhatsApp text / buttons / lists / images / templates, mark-as-read, retries, 24h window | done |
 | 1 | Claude service (forced-tool structured output, caching, validation, fallback) | done |
-| 1 | Registration state machine through submission, location + photo handling, models, migration | done |
-| 2 | Admin endpoints, verification notifications, human handoff + release, status checks | done |
-| 2 | `ADD_FARM` / `ADD_CROP` / `UPDATE_CROP` / `UPDATE_PROFILE` flows | **not yet** (routed to a polite "coming soon"; `farm_flow.py` is ready for reuse) |
-| 3 | Harvest availability flow, opportunity notifications | **not yet** (`harvests` table and extraction fields exist) |
+| 1 | Farmer Registration (Kenya), ID + selfie checks, models, migrations | done |
+| 2 | Ops review of farmers and crops, notifications, human handoff + release | done |
+| 2 | Crop Registration, My crops (edit / delete / history), buyer visibility | done |
+| 3 | Orders / harvest availability, opportunity notifications | **not yet** |
 | 3 | Prompt-evaluation script (~30 messages against the real API) | **not yet** |
 
 Not verified against a real PostgreSQL instance or the live Meta / Anthropic APIs (no credentials in this environment);

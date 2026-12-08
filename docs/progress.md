@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-05
+Last updated: 2026-12-07
 
 ## Phases
 
@@ -10,12 +10,69 @@ Last updated: 2026-12-05
 | 2 | Admin endpoints, verification notifications, human handoff + release, status checks | **Done** |
 | 1 (spec update) | Identity verification: ID document + live selfie (`COLLECT_ID_DOCUMENT`, `COLLECT_SELFIE`), private identity storage, `identity_documents`, submission rule | **Done** (Python checks only; see below) |
 | 2 | Identity phase 2: admin signed URLs + `identity_access_log`, Claude vision quality check, reminders, retention job, VERIFIED gate | **Pending** |
-| 2 | `ADD_FARM`, `ADD_CROP`, `UPDATE_CROP`, `UPDATE_PROFILE` flows | **Pending** (currently a polite "coming soon"; `workflows/farm_flow.py` is ready to reuse) |
-| 3 | Harvest availability flow (`workflows/harvest_flow.py`), opportunity notifications | **Pending** (`harvests` table and extraction fields exist) |
+| 2 (2026-12-07, fixes) | Farmer Registration fixes: no Back/Cancel buttons (Cancel only at review, with confirmation), one address question instead of county/sub-county/village, country from the phone number, upload type from the bytes + signed file previews + `/ops` page, ID size check (PDF render, 500 px, second try accepted, unread name = ERROR), migration `0008` | **Done** (SQLite-tested; PostgreSQL, live WhatsApp and a real browser not yet) |
+| 2 (2026-12-07) | Registration split into **Farmer Registration** and **Crop Registration** (Kenya), status routing, Ops review of farmers and crops with WhatsApp notifications, My crops (edit/delete with history), buyer-visibility rule, migration `0007` | **Done** (SQLite-tested; PostgreSQL and live WhatsApp not yet) |
+| 2 | `ADD_FARM`, `UPDATE_PROFILE`, single-farm flow | **Replaced** by Crop Registration / My crops and the needs_info update flow (farms are gone) |
+| 3 | Harvest availability flow, opportunity notifications | **Pending** (the `harvests` table was dropped in `0007`; crop_registrations carries expected harvest month and quantity) |
 | 3 | Prompt-evaluation script (~30 messages, real Claude API, on demand) | **Pending** |
 | Web | Marketing site www.ezina.ai (`ezina-web/`, pnpm workspace: `apps/web` + `packages/ui` + `packages/config`), static export for Cloudflare Pages | **Built, not deployed** (content placeholders open; see below) |
 
 ## What is working
+
+- **2026-12-07: Farmer Registration fixes (ezina-connect).** 379 automated tests pass.
+  - No Back / Cancel buttons on any question in either flow; each question shows only its own options (+ Skip on
+    optional steps). Cancel is a button only on the Review step: "Cancel this registration? Your answers will be
+    deleted." [Yes, cancel] [No, go back]; Yes deletes the answers and uploads and says to send *Hi* to start again.
+    Typed *back*, *cancel* and *menu* still work and are not advertised.
+  - One address question ("What is your address? … Kiamba Village, Njoro, Nakuru"; ≥ 5 characters) or a location pin
+    (lat/lng + its place name/address). `farmers.address_text/address_lat/address_lng`; edit group and needs_info
+    field `address`. `farmers.country` comes from the phone's calling code (`workflows/phone_country.py`).
+  - Uploads: type read from the bytes (`services/file_types.py`) for certificate, ID, selfie and crop photos (crop
+    photos may now arrive as a Document). Admin detail rows carry signed, expiring file links with a preview kind;
+    `GET /api/admin/files/...` serves images/PDFs inline with the real Content-Type. New `/ops` review page.
+  - ID size: the PDF→PNG conversion now renders ≥ 1200 px on the shorter side; minimum 500 px; a too-small image is
+    refused once with a tip and accepted on the second try; a name that can't be read is recorded as `ERROR` and the
+    flow continues (no more "clearer photo" retries). Each ID upload logs width, height, bytes and types.
+  - Crop photos sent together (two webhook messages a moment apart) get one reply, the summary: after a photo the
+    bot stays silent while another image/document from the farmer is waiting or arrives within
+    `PHOTO_BATCH_WAIT_SECONDS` (default 3). A single photo gets "Photo 1 of 2 received 📷. Please send 1 more photo".
+    381 tests pass.
+  - Migration `0008` (farmers address columns; refuses while any farmer has a county/sub-county/village). Tested on
+    SQLite: fresh DB and the pre-change DB both match the models; refusal with data; downgrade and re-upgrade.
+
+- **2026-12-07: Farmer Registration + Crop Registration (ezina-connect).** 338 automated tests pass.
+  - Routing by farmer status (`workflows/routing.py`): no record → consent; `in_progress` → carry on (Continue /
+    Start over after a pause); `pending_review` → under review; `needs_info` → Ops note + [Update details] (only the
+    requested field groups); `rejected` → reason + [Re-apply]; `approved` → menu (Register a crop / My crops / Help).
+  - Farmer Registration (`workflows/farmer_flow.py`): consent (version + time stored; No stores nothing), name, farmer
+    type (+ "Other" description), address (typed or a pin; was county / sub-county / village until the fixes above), organization details for non-individuals
+    (name, legal structure filtered by type, optional registration number, members, role, optional certificate photo
+    or PDF in `media`), optional Kenyan National ID (photo or PDF → PNG), optional selfie, review with Submit / Edit /
+    Cancel → `pending_review`. Skip on optional steps (Back / Cancel buttons were removed in the fixes above); unexpected input re-asks.
+    The identity handling, name check and face check are reused unchanged (Kenya has one ID type, picked
+    automatically). Cancel deletes the farmer and their uploads.
+  - Crop Registration (`workflows/crop_flow.py`, approved farmers only, checked server-side for every crop action and
+    in `crop_service.submit_new`): crop from `app/config/crops.yaml` (30 Kenyan crops, synced into `crops` at
+    startup; exact name/alias or up to 3 fuzzy matches), optional field pin, area > 0 in acres/hectares
+    (+ `area_hectares`), variety / Don't know / Skip, planting month (≤ 12 months ahead, confirm if > 24 months ago),
+    harvest month (≥ planting), expected quantity in kg / bags (+ kg per bag) / tonnes (+ `expected_qty_kg`),
+    quantity for sale ≤ expected (+ kg), exactly 2 photos, review → `pending_review`, version 1, history snapshot.
+  - My crops: paged list (area, harvest month, status) → details → Edit (field groups, same checks; approved /
+    rejected / needs_info go back to `pending_review`; version + 1; history; replaced photos soft-deleted) or Delete
+    (confirm; soft delete with history; photos soft-deleted). Locked-crop hook `crop_service.is_locked` (always False
+    until orders exist).
+  - Ops review API: `POST /api/admin/farmers/{id}/review` and `/crops/{id}/review` (approve / reject with note /
+    request_info with field groups), `review_actions` rows, WhatsApp notification (interactive inside 24h, else the
+    template; crop needs_info template quick reply `cropedit_<id>` opens the crop for editing). Lists and detail views
+    for farmers and crops; `GET /api/admin/crops?visible_to_buyers=true`.
+  - Buyer visibility: `crop_service.buyer_visible_crops()` (approved, not deleted crop of an approved, not deleted
+    farmer) is the one shared query.
+  - Claude now only interprets free text at the main menu (intent + guarded short answer).
+  - Migration `0007` (hand-written, inspector-guarded): renames conversations → conversation_sessions, verifications →
+    review_actions, farm_documents → media, farmer_crops → crop_registrations; reshapes farmers; drops farms and
+    harvests; creates farmer_organizations, crops, crop_varieties, crop_registration_history. No data is migrated: it
+    refuses (changing nothing) when the affected tables have rows. Tested on SQLite: fresh DB, the pre-change DB
+    (schema identical to the models afterwards), downgrade + re-upgrade, refusal with rows.
 
 - Verified on a real setup (Meta test number + ngrok): webhook verification, inbound messages reaching the app,
   replies from Claude flowing back to the phone.
@@ -172,6 +229,21 @@ Last updated: 2026-12-05
   config, 502 SMTP failure, header-injection stripped); lint, typecheck (incl. functions) and build pass.
 
 ## Known issues / not verified
+- **Farmer Registration fixes (2026-12-07):** migration `0008` is tested on SQLite only; it stops while any farmer
+  still has a county / sub-county / village (delete those test rows first). The owner's `.env` sets
+  `IDENTITY_MIN_IMAGE_PX=600`, overriding the new default 500: change it to 500. The `/ops` page and the previews are
+  tested over HTTP, not yet in a real browser. Files uploaded before the fix may have a generic stored type: they are
+  served with the type of their bytes, but listed with preview "download". If the second of two photos sent together
+  arrives more than `PHOTO_BATCH_WAIT_SECONDS` later, the farmer still sees the short "1 of 2" message first; the
+  wait holds the farmer's processing lock (fine at this scale). A selfie sent as a Document is still
+  refused (it must be a live camera photo). Shared calling codes resolve to one country (+1 → US, +7 → RU).
+- **Farmer/Crop Registration (2026-12-07):** migration `0007` and the new flows are tested on SQLite only, not yet on
+  PostgreSQL or on real WhatsApp. The six notification templates must be created and approved in Meta Business
+  Manager and their names set in `.env` (until then, decisions outside the 24h window fail visibly; `.env.example`
+  and `README.md` list them). The legal-structure lists follow the brief (India-style terms such as SHG, FPO, Section 8 company) and
+  should be reviewed for Kenya. A registration number of 8+ digits is removed at ingest (ID-number redaction), so the
+  farmer is told to Skip it. WhatsApp location messages carry no accuracy (`location_accuracy` stays null).
+  Templated messages are English only. The old `farms` / `harvests` data model and the single-flow tests were removed.
 - Contact email not yet tested end to end: `pnpm cf:dev` cannot run on the owner's PC because Windows Smart App
   Control blocks Cloudflare's `workerd.exe`; the real Zoho send is first exercised on the deployed site. No rate
   limit on `/api/contact` until a Cloudflare WAF rule is added.
@@ -214,8 +286,10 @@ Last updated: 2026-12-05
 
 1. Finish live testing of the full registration flow on WhatsApp and fix anything found.
 2. Verify against Neon/Supabase PostgreSQL (run `alembic upgrade head`, process messages, check advisory locks).
-3. `ADD_FARM` / `ADD_CROP` / `UPDATE_CROP` / `UPDATE_PROFILE` flows (reuse `farm_flow.py`).
-4. Harvest availability flow + opportunity notifications + template messages.
+3. Farmer/Crop Registration go-live: delete the test rows, run `alembic upgrade head` on PostgreSQL, create the six
+   Meta templates (see `docs/ezina-spec.md` G), set `WHATSAPP_TEMPLATE_*` in `.env`, run both flows on
+   WhatsApp; review the legal-structure lists and the crop list for Kenya.
+4. Harvest availability / orders (then make `crop_service.is_locked` real) + opportunity notifications.
 5. Prompt-evaluation script.
 6. Translate templated messages for launch languages (at least the consent text).
 7. Production: System User token, real business number, own approved templates, S3 buckets (farm media and the
@@ -227,6 +301,33 @@ Last updated: 2026-12-05
    point www.ezina.ai at the project, redirect the apex, and add a WAF rate-limiting rule for `/api/contact`.
 
 ## Decisions (with reasons)
+
+### Farmer Registration fixes (2026-12-07)
+- Questions carry only their own options; Cancel is a button only on the review (owner's request). Typed back /
+  cancel / menu still work so nobody gets stuck. In crop flows "menu" asks to confirm the cancel (answers would be lost).
+- Address, not farm location, in Farmer Registration; country from the phone number, not asked (owner's request). The
+  ID step stays Kenyan National ID only whatever the phone's country (Draft.id_country = "KE").
+- No Ops dashboard existed, so a minimal static `/ops` page was added inside ezina-connect, built on the admin API.
+  File links are HMAC-signed with ADMIN_API_KEY and expire (default 1 hour) so <img>/<iframe> can load them without
+  the header; identity images get the same links (the storage key is never exposed; views are logged).
+- An unreadable name is advisory `ERROR`, never a reason to ask for another photo (owner's request); a too-small image
+  is refused once, then accepted because the ID is optional and Ops review it.
+- Migration `0008` follows the 0007 rule: no data migration, nothing deleted; it refuses rather than drop values.
+
+### Farmer Registration / Crop Registration split (2026-12-07)
+- Kenya only: country `KE` and language `en` are stored, never asked; no per-country language config (owner's call).
+- Org certificate: stored in `media` for a manual Ops check; no automated check (owner: 1a).
+- ID and selfie stay in `identity_documents` unchanged; `media` holds only crop photos and certificates (owner: 2a).
+- Claude removed from both flows; used only for free text at the main menu (owner: 3a). Everything in the flows is
+  buttons/lists plus Python-checked typed answers.
+- Starter crop list (30 Kenyan crops, English, Swahili aliases, no varieties) in `app/config/crops.yaml` (owner: 4a).
+- The current step is derived from the answers (first step not done), so Back = clear the previous answer; Edit from
+  the review keeps a snapshot that Back restores.
+- The farmer record is created at consent (needed for identity uploads); answers stay in the session until Submit;
+  Cancel during registration deletes the farmer and their uploads.
+- needs_info asks only the requested field groups; re-apply after rejection shows the earlier answers at the review.
+- Migration `0007` renames/reshapes instead of creating parallel tables, and refuses to run on non-empty tables
+  (the owner deletes the test data by hand; no data migration, nothing deleted by the migration).
 
 - **Marketing site is a separate pnpm workspace in `ezina-web/` (2026-11-27).** Own lockfile, build and deploy; no
   dependency on the Python backend. Static export (`output: "export"`) so it runs on Cloudflare Pages with no server,
@@ -272,7 +373,7 @@ Last updated: 2026-12-05
 - **Identity is part of the registration stage order only** (`next_farm_stage(..., with_identity=True)`), so the
   reusable farm sub-flow for ADD_FARM does not ask for it again.
 - **Failed images are not stored** (Python rejections leave nothing behind), so a retaken photo is never confused with a
-  reused one. The one exception: an ID whose name could not be read (name check NOT_FOUND) is kept as `REJECTED`.
+  reused one. (Since 2026-12-07 an ID whose name could not be read is kept as ACCEPTED with name check `ERROR`.)
 - **A selfie that arrives after its challenge expired is not counted as a failed attempt**; it just gets a new challenge.
 - **`anonymize_farmer` refuses to run without the identity service** when the farmer has identity images, so images
   can never be left behind by a forgotten argument.

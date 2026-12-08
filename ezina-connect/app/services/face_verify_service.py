@@ -67,13 +67,27 @@ def classify(r: FaceResult) -> FaceCheckStatus:
     return FaceCheckStatus.ERROR  # no verdict at all: cannot be used
 
 
+PDF_MIN_SHORT_SIDE_PX = 1200  # an ID-card-sized PDF page (85.6 x 54 mm) must come out large enough to read
+PDF_MAX_LONG_SIDE_PX = 4000
+
+
+def pdf_render_scale(width_pt: float, height_pt: float) -> float:
+    """Scale (1.0 = 72 DPI) for rendering a PDF page: at least 2, enough for a shorter side of PDF_MIN_SHORT_SIDE_PX
+    (a card-sized page at scale 2 is only ~485 x 306 px), never a longer side above PDF_MAX_LONG_SIDE_PX."""
+    short, long_ = max(min(width_pt, height_pt), 1.0), max(width_pt, height_pt, 1.0)
+    scale = max(2.0, PDF_MIN_SHORT_SIDE_PX / short)
+    return min(scale, PDF_MAX_LONG_SIDE_PX / long_) if long_ * scale > PDF_MAX_LONG_SIDE_PX else scale
+
+
 def pdf_first_page_png(data: bytes) -> bytes:
-    """Render the first page of a PDF as a PNG (an ID front stored as PDF before PDFs were refused). Raises on any failure."""
+    """Render the first page of a PDF as a PNG, large enough to read (an ID sent as a PDF). Raises on any failure."""
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(data)
     try:
-        image = pdf[0].render(scale=2).to_pil().convert("RGB")
+        page = pdf[0]
+        w, h = page.get_size()
+        image = page.render(scale=pdf_render_scale(w, h)).to_pil().convert("RGB")
     finally:
         pdf.close()
     buf = io.BytesIO()

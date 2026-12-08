@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 
-from app.schemas.conversation import Draft
 
 MAX_REPLY_CHARS = 700
 
@@ -34,18 +33,12 @@ _FACE_MATCH_CLAIM = re.compile(r"\b(selfie|face|photo)\b.{0,30}\b(does not match
 _LONG_NUMBER = re.compile(r"\d(?:[ -]?\d){8,}")  # never repeat an ID number (or any long number)
 _TYPED_COORDS_ASK = re.compile(r"\b(type|enter|write|send)\b.{0,30}\b(gps|coordinates|latitude|longitude)\b", re.I)
 
-# crude "asking for X" detectors, used only against fields Python already holds
-_ASKS = {
-    "full_name": re.compile(r"\b(your (full )?name|may i know your name|what is your name)\b", re.I),
-    "country": re.compile(r"\b(which|what) country\b", re.I),
-    "full_address_text": re.compile(r"\b(what|which) is (the|your) (full |farm )*address\b|\bfull address\b", re.I),
-    "crops": re.compile(r"\b(what|which) crops?\b", re.I),
-    "cultivation_area": re.compile(r"\b(how much|how many) (land|acres|hectares)\b", re.I),
-}
+# crude "asking for X" detector, used only when Python already holds the farmer's name
+_ASKS_NAME = re.compile(r"\b(your (full )?name|may i know your name|what is your name)\b", re.I)
 
 
 def check_reply(
-    text: str, draft: Draft, *, status_facts_supplied: bool = False, face_result_supplied: bool = False
+    text: str, known_name: str | None = None, *, status_facts_supplied: bool = False, face_result_supplied: bool = False
 ) -> tuple[bool, str]:
     """Return (ok, reason)."""
     if not text or not text.strip():
@@ -70,15 +63,6 @@ def check_reply(
         return False, "asks_typed_coordinates"
     if re.search(r"^\s*#{1,6}\s", text, re.M) or re.search(r"^\s*\|.*\|\s*$", text, re.M):
         return False, "markdown_headers_or_tables"
-    collected = {
-        "full_name": draft.full_name,
-        "country": draft.country,
-        # while follow-up questions for missing parts are open, the address is still being collected
-        "full_address_text": None if draft.address_missing else draft.full_address_text,
-        "crops": draft.crops,
-        "cultivation_area": draft.cultivation_area,
-    }
-    for field_name, pattern in _ASKS.items():
-        if collected.get(field_name) and pattern.search(text) and "?" in text:
-            return False, f"asks_collected_{field_name}"
+    if known_name and _ASKS_NAME.search(text) and "?" in text:
+        return False, "asks_collected_full_name"
     return True, "ok"

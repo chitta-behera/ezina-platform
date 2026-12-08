@@ -1,0 +1,41 @@
+# Crop master list (Kenya launch). Synced into the `crops` and `crop_varieties` tables at startup:
+#   - an id that is no longer listed is set active=false (never deleted: registrations point to it);
+#   - ids are stable slugs: never rename one, add a new one instead.
+#
+#   id         stable slug stored in crop_registrations.crop_id
+#   names      display name per language; "en" is required
+#   aliases    other names or spellings farmers type (any language); used for matching only
+#   varieties  optional: [{id, name, type: hybrid|improved|local, aliases: [...]}]
+#
+# Starter list written for the launch (no varieties yet). Edit freely; the order here is the sort order.
+crops:
+  - {id: maize, names: {en: Maize}, aliases: [corn, mahindi, mealies]}
+  - {id: beans, names: {en: Beans}, aliases: [dry beans, common beans, maharagwe]}
+  - {id: irish_potato, names: {en: Irish potato}, aliases: [potato, potatoes, irish potatoes, viazi]}
+  - {id: sweet_potato, names: {en: Sweet potato}, aliases: [sweet potatoes, viazi vitamu]}
+  - {id: cassava, names: {en: Cassava}, aliases: [mihogo, muhogo]}
+  - {id: sorghum, names: {en: Sorghum}, aliases: [mtama]}
+  - {id: finger_millet, names: {en: Finger millet}, aliases: [millet, wimbi]}
+  - {id: green_grams, names: {en: Green grams}, aliases: [mung beans, ndengu, pojo]}
+  - {id: cowpeas, names: {en: Cowpeas}, aliases: [cowpea, kunde]}
+  - {id: pigeon_peas, names: {en: Pigeon peas}, aliases: [pigeon pea, mbaazi]}
+  - {id: groundnuts, names: {en: Groundnuts}, aliases: [groundnut, peanuts, peanut, njugu]}
+  - {id: soybeans, names: {en: Soybeans}, aliases: [soya, soy beans, soya beans]}
+  - {id: rice, names: {en: Rice}, aliases: [paddy, mchele, mpunga]}
+  - {id: wheat, names: {en: Wheat}, aliases: [ngano]}
+  - {id: sunflower, names: {en: Sunflower}, aliases: [alizeti]}
+  - {id: tea, names: {en: Tea}, aliases: [chai, majani chai]}
+  - {id: coffee, names: {en: Coffee}, aliases: [kahawa]}
+  - {id: sugarcane, names: {en: Sugarcane}, aliases: [sugar cane, miwa]}
+  - {id: banana, names: {en: Banana}, aliases: [bananas, ndizi, matoke]}
+  - {id: avocado, names: {en: Avocado}, aliases: [avocados, parachichi, hass]}
+  - {id: mango, names: {en: Mango}, aliases: [mangoes, maembe, embe]}
+  - {id: macadamia, names: {en: Macadamia}, aliases: [macadamia nuts]}
+  - {id: passion_fruit, names: {en: Passion fruit}, aliases: [passion, passion fruits]}
+  - {id: pineapple, names: {en: Pineapple}, aliases: [pineapples, nanasi]}
+  - {id: tomato, names: {en: Tomato}, aliases: [tomatoes, nyanya]}
+  - {id: kale, names: {en: Kale (sukuma wiki)}, aliases: [sukuma wiki, sukuma, collards]}
+  - {id: cabbage, names: {en: Cabbage}, aliases: [cabbages, kabichi]}
+  - {id: onion, names: {en: Onion}, aliases: [onions, bulb onions, vitunguu]}
+  - {id: french_beans, names: {en: French beans}, aliases: [green beans, snap beans]}
+  - {id: chilli, names: {en: Chilli}, aliases: [chili, chillies, pilipili]}

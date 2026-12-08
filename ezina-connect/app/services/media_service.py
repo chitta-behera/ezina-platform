@@ -1,4 +1,7 @@
-"""Downloads WhatsApp media immediately (URLs are temporary), validates, stores, records a FarmDocument."""
+"""Downloads WhatsApp media immediately (URLs are temporary), validates, stores, records a `media` row.
+
+Crop photos and organisation certificates only. ID documents and selfies go through IdentityService (private storage).
+"""
 from __future__ import annotations
 
 import hashlib
@@ -9,13 +12,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.enums import DocumentType
-from app.models import FarmDocument
+from app.database import utcnow
+from app.enums import MediaOwner, MediaPurpose
+from app.models import Media
+from app.services.file_types import EXTENSION, sniff_mime
 from app.services.storage_service import StorageBackend
 from app.services.whatsapp_service import WhatsAppError, WhatsAppService
 
 log = logging.getLogger("ezina.media")
-_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 
 
 class MediaRejected(Exception):
@@ -28,44 +32,72 @@ class MediaService:
     def __init__(self, settings: Settings, whatsapp: WhatsAppService, storage: StorageBackend):
         self.s, self.wa, self.storage = settings, whatsapp, storage
 
-    async def ingest_image(
+    async def ingest(
         self,
         session: AsyncSession,
         *,
-        farmer_id: uuid.UUID,
+        owner_type: MediaOwner,
+        owner_id: uuid.UUID,
+        purpose: MediaPurpose,
         media_id: str,
-        doc_type: DocumentType,
-        caption: str | None,
-        farm_id: uuid.UUID | None = None,
-    ) -> FarmDocument:
-        existing = (
-            await session.execute(select(FarmDocument).where(FarmDocument.wa_media_id == media_id))
-        ).scalar_one_or_none()
+        allowed_mime: tuple[str, ...] | None = None,
+    ) -> Media:
+        existing = (await session.execute(select(Media).where(Media.wa_media_id == media_id))).scalar_one_or_none()
         if existing:  # idempotent on re-processing
             return existing
-
+        allowed = allowed_mime or self.s.allowed_image_mime
+        what = "photo" if all(m.startswith("image/") for m in allowed) else "file"
         try:
             meta = await self.wa.get_media_meta(media_id)
-            mime = (meta.get("mime_type") or "").lower()
-            if mime not in self.s.allowed_image_mime:
-                raise MediaRejected("mime", "Sorry, I can only accept JPEG, PNG or WebP photos.")
             if int(meta.get("file_size") or 0) > self.s.max_media_bytes:
-                raise MediaRejected("size", "That photo is too large. Please send a smaller one.")
-            data = await self.wa.download_media(meta["url"])
+                raise MediaRejected("size", f"That {what} is too large. Please send a smaller one.")
+            data = await self.wa.download_media(meta["url"])  # the full-size file, by its WhatsApp media id
         except WhatsAppError as e:
             log.error("media download failed", extra={"error": str(e)[:200]})
-            raise MediaRejected("download", "Sorry, I couldn't receive that photo. Please try sending it again.") from e
-
+            raise MediaRejected("download", f"Sorry, I couldn't receive that {what}. Please try sending it again.") from e
         if len(data) > self.s.max_media_bytes:
-            raise MediaRejected("size", "That photo is too large. Please send a smaller one.")
+            raise MediaRejected("size", f"That {what} is too large. Please send a smaller one.")
+        # the type comes from the bytes: WhatsApp's mime_type (and a Document's extension) can be wrong or generic
+        mime = sniff_mime(data)
+        reported = (meta.get("mime_type") or "").lower().split(";")[0].strip()
+        log.info("media received", extra={"purpose": purpose.value, "bytes": len(data), "mime": mime,
+                                          "reported_mime": reported})
+        if mime not in allowed:
+            raise MediaRejected(
+                "mime",
+                "Sorry, I can only accept a photo (JPEG, PNG or WebP)." if what == "photo"
+                else "Sorry, I can only accept a photo or a PDF.",
+            )
 
-        key = f"farmers/{farmer_id}/{doc_type.value.lower()}/{uuid.uuid4()}.{_EXT[mime]}"
+        key = f"{owner_type.value}s/{owner_id}/{purpose.value}/{uuid.uuid4()}.{EXTENSION[mime]}"
         await self.storage.put(key, data, mime)
-        doc = FarmDocument(
-            farmer_id=farmer_id, farm_id=farm_id, doc_type=doc_type.value, wa_media_id=media_id,
-            storage_key=key, mime_type=mime, size_bytes=len(data),
-            sha256=hashlib.sha256(data).hexdigest(), caption=(caption or None),
+        row = Media(
+            storage_key=key, mime_type=mime, size=len(data), owner_type=owner_type.value, owner_id=owner_id,
+            purpose=purpose.value, wa_media_id=media_id, sha256=hashlib.sha256(data).hexdigest(),
         )
-        session.add(doc)
+        session.add(row)
         await session.flush()
-        return doc
+        return row
+
+    async def soft_delete(self, session: AsyncSession, ids: list[uuid.UUID]) -> int:
+        """Mark media deleted (replaced crop photos, deleted crops). The file is kept for the audit trail."""
+        if not ids:
+            return 0
+        rows = (await session.execute(select(Media).where(Media.id.in_(ids), Media.deleted_at.is_(None)))).scalars().all()
+        for r in rows:
+            r.deleted_at = utcnow()
+        return len(rows)
+
+    async def hard_delete(self, session: AsyncSession, ids: list[uuid.UUID]) -> int:
+        """Remove never-submitted uploads (a cancelled registration): the file and the row."""
+        if not ids:
+            return 0
+        rows = (await session.execute(select(Media).where(Media.id.in_(ids)))).scalars().all()
+        for r in rows:
+            try:
+                await self.storage.delete(r.storage_key)
+            except Exception as e:  # a leftover file is reported, never blocks the farmer
+                log.warning("media file not deleted", extra={"error": type(e).__name__})
+            await session.delete(r)
+        await session.flush()
+        return len(rows)

@@ -1,73 +1,79 @@
-"""Draft (partially collected registration data) and outbound reply descriptions."""
+"""Partial answers kept in conversation_sessions.answers, and outbound reply descriptions."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 
-class Draft(BaseModel):
-    """Stored as JSONB in conversations.draft. Python-owned; Claude only ever sees a summary."""
+class FlowState(BaseModel):
+    """What every flow keeps besides its answers."""
 
-    welcomed: bool = False
-    detected_language: str | None = None
-    detected_language_conf: float = 0.0
+    # awaiting a yes/no or a choice: {"type": "cancel"} | {"type": "resume"} | {"type": "confirm_planting", ...}
+    pending: dict[str, Any] | None = None
+    # editing from the review summary: the field group being changed and the answers before the change (Back restores)
+    editing: str | None = None
+    edit_snapshot: dict[str, Any] | None = None
+    # field groups the farmer may change (needs_info: only the ones Ops asked for). None means all of them.
+    allowed_groups: list[str] | None = None
+
+
+class Draft(FlowState):
+    """Farmer registration answers. Python-owned; written to the farmer record only on Submit."""
 
     full_name: str | None = None
-    country: str | None = None  # ISO alpha-2
-    preferred_language: str | None = None
+    farmer_type: str | None = None
+    farmer_type_other: str | None = None
+    id_country: str = "KE"  # the issuing country of the ID asked for (launch: the Kenyan National ID only); never asked
+    preferred_language: str = "en"  # the only launch language; never asked
+    # the farmer's address (not where they farm): typed text, or a WhatsApp location pin (+ its name/address if any)
+    address_text: str | None = None
+    address_lat: float | None = None
+    address_lng: float | None = None
 
-    full_address_text: str | None = None  # one text; the individual parts are never stored
-    address_followups: int = 0  # follow-up questions already asked for missing parts (max 2)
-    address_missing: list[str] = Field(default_factory=list)  # parts still being asked for (labels only, transient)
-    farm_name: str | None = None
-    crops: list[str] = Field(default_factory=list)  # as typed
-    cultivation_area: float | None = None
-    area_unit: str | None = None  # acre | hectare | square_metre
-    area_hectares: float | None = None
-    latitude: float | None = None
-    longitude: float | None = None
-    location_name: str | None = None
-    location_address: str | None = None
-
-    farm_photo_ids: list[str] = Field(default_factory=list)  # FarmDocument UUIDs
-    crop_photo_ids: list[str] = Field(default_factory=list)
-    location_skipped: bool = False
-    farm_photos_skipped: bool = False
-    crop_photos_skipped: bool = False
+    org_name: str | None = None
+    legal_structure: str | None = None
+    registration_number: str | None = None
+    registration_number_skipped: bool = False
+    member_count: int | None = None
+    applicant_role: str | None = None
+    org_certificate_media: str | None = None  # Media UUID
+    org_certificate_skipped: bool = False
 
     # Identity verification. Only references (identity_documents ids), flags and counters: never an ID number,
-    # never image data. Claude only ever sees "received / pending" (see ConversationService._collected).
+    # never image data.
     id_type: str | None = None  # code from config/id_documents.yaml
     id_back_required: bool = False
     id_front_doc: str | None = None  # IdentityDocument UUID
     id_back_doc: str | None = None
     id_attempts: int = 0  # failed uploads since the last accepted image
-    id_deferred: bool = False  # "Send later"
+    id_too_small: int = 0  # ID images refused as too small to read; the next one is accepted anyway
+    id_deferred: bool = False  # skipped
     id_needs_help: bool = False  # too many failures / no usable ID -> operations follow-up
     selfie_doc: str | None = None
     selfie_attempts: int = 0
+    selfie_too_small: int = 0
     selfie_deferred: bool = False
     selfie_needs_help: bool = False
     selfie_challenge: int | None = None  # fingers to hold up (1-5)
     selfie_challenge_at: datetime | None = None
 
-    # ID name check. References and flags only: the name read from the ID lives on identity_documents.extracted_name,
-    # never in the draft (the draft is what Claude's context is built from).
-    name_check_attempts: int = 0  # failed comparisons so far (name changes + new IDs); NAME_CHECK_MAX_ATTEMPTS stops it
-    name_check_doc: str | None = None  # IdentityDocument UUID waiting for the farmer's choice
+    # ID name check. References and flags only: the name read from the ID lives on identity_documents.extracted_name.
+    name_check_attempts: int = 0
+    name_check_doc: str | None = None
     name_choice_pending: bool = False  # [Change my name] / [Upload another ID] has been offered
     name_awaiting: bool = False  # the farmer chose "Change my name": the next text is the new name
 
     # Selfie face check. References and flags only; the scores live on the selfie's identity_documents row.
-    face_check_attempts: int = 0  # failed face checks so far (new selfies + new IDs); FACE_VERIFY_MAX_ATTEMPTS stops it
-    face_check_doc: str | None = None  # selfie IdentityDocument UUID waiting for the farmer's choice
+    face_check_attempts: int = 0
+    face_check_doc: str | None = None
     face_choice_pending: bool = False  # [Take a new selfie] / [Upload another ID] has been offered
 
-    # awaiting a yes/no: {"type": "confirm_field", "field":..., "value":...} | {"type": "cancel"}
-    pending: dict[str, Any] | None = None
+    @property
+    def has_address(self) -> bool:
+        return bool(self.address_text) or (self.address_lat is not None and self.address_lng is not None)
 
     @property
     def id_received(self) -> bool:
@@ -76,6 +82,38 @@ class Draft(BaseModel):
     @property
     def selfie_received(self) -> bool:
         return bool(self.selfie_doc)
+
+
+class CropDraft(FlowState):
+    """Crop registration (or edit) answers. Written to crop_registrations only on Submit."""
+
+    crop_id: str | None = None
+    crop_candidates: list[str] = Field(default_factory=list)  # best matches offered as buttons
+
+    latitude: float | None = None
+    longitude: float | None = None
+    location_accuracy: float | None = None
+    location_skipped: bool = False
+
+    area_value: float | None = None
+    area_unit: str | None = None  # acre | hectare
+
+    variety_text: str | None = None
+    variety_id: str | None = None
+    variety_type: str | None = None
+    variety_unknown: bool = False
+    variety_skipped: bool = False
+
+    planting_month: date | None = None
+    harvest_month: date | None = None
+
+    qty_value: float | None = None
+    qty_unit: str | None = None  # kg | bag | tonne
+    kg_per_bag: float | None = None
+    sale_value: float | None = None
+
+    photo_ids: list[str] = Field(default_factory=list)  # Media UUIDs of the new photos
+    replaced_photo_ids: list[str] = Field(default_factory=list)  # edit: the photos the new ones replace
 
     @property
     def has_location(self) -> bool:

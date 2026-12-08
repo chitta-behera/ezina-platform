@@ -1,7 +1,7 @@
 """COLLECT_ID_DOCUMENT and COLLECT_SELFIE: pure, deterministic logic (no I/O).
 
-Reused by registration and by the later "send my ID/selfie" flow (SUBMIT_IDENTITY_DOCUMENTS). Claude never takes
-part in these decisions; it never sees identity images or anything read from them.
+Used by the farmer registration flow (and by a needs_info update of the ID or selfie). Claude never takes part in
+these decisions; it never sees identity images or anything read from them.
 """
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ from pathlib import Path
 
 import yaml
 
-from app.enums import IdentityStatus, Stage
+from app.enums import IdentityStatus, Step
 from app.schemas.conversation import Draft
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "id_documents.yaml"
-IDENTITY_STAGES = (Stage.COLLECT_ID_DOCUMENT, Stage.COLLECT_SELFIE)
+IDENTITY_STAGES = (Step.COLLECT_ID_DOCUMENT, Step.COLLECT_SELFIE)
 CHALLENGE_RANGE = (1, 5)
 
 
@@ -125,7 +125,7 @@ def match_type_text(country: str | None, text: str) -> IdType | None:
 # ------------------------------------------------------------------ stage logic
 def id_applicable(draft: Draft) -> bool:
     """False when Ezina has no ID types for the farmer's country: operations follow up instead (NEEDS_HELP)."""
-    return not draft.country or bool(id_types(draft.country))
+    return not draft.id_country or bool(id_types(draft.id_country))
 
 
 def id_resolved(draft: Draft) -> bool:
@@ -136,11 +136,11 @@ def selfie_resolved(draft: Draft) -> bool:
     return draft.selfie_received or draft.selfie_deferred or draft.selfie_needs_help
 
 
-def next_identity_stage(draft: Draft) -> Stage | None:
+def next_identity_stage(draft: Draft) -> Step | None:
     if not id_resolved(draft):
-        return Stage.COLLECT_ID_DOCUMENT
+        return Step.COLLECT_ID_DOCUMENT
     if not selfie_resolved(draft):
-        return Stage.COLLECT_SELFIE
+        return Step.COLLECT_SELFIE
     return None
 
 
@@ -175,6 +175,13 @@ def reset_id(draft: Draft) -> None:
 def select_type(draft: Draft, id_type: IdType) -> None:
     reset_id(draft)
     draft.id_type, draft.id_back_required = id_type.code, id_type.back
+
+
+def ensure_single_type(draft: Draft) -> None:
+    """When the country accepts exactly one ID type (Kenya: the National ID), choose it without asking."""
+    types = id_types(draft.id_country)
+    if not draft.id_type and len(types) == 1:
+        draft.id_type, draft.id_back_required = types[0].code, types[0].back
 
 
 # ------------------------------------------------------------------ liveness challenge

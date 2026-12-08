@@ -7,12 +7,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from app.api import admin, webhook, whatsapp
+from app.api import admin, files, ops, webhook, whatsapp
 from app.config import get_settings
 from app.logging_config import setup_logging
 from app.services.container import Container
 from app.services.message_processor import MessageProcessor
-from app.workflows import identity_flow
+from app.services import crop_service
+from app.workflows import crop_catalog, identity_flow
 
 log = logging.getLogger("ezina.app")
 
@@ -21,6 +22,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     """`container` can be injected (tests); otherwise it is built from settings on startup."""
 
     identity_flow.validate_config()  # fail at startup, clearly, if config/id_documents.yaml is malformed
+    crop_catalog.validate_config()  # ... or config/crops.yaml
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -30,6 +32,8 @@ def create_app(container: Container | None = None) -> FastAPI:
             setup_logging(c.settings.log_level, c.settings.is_production)
         app.state.container = c
         app.state.processor = MessageProcessor(c)
+        async with c.db.sessionmaker() as s, s.begin():
+            await crop_service.sync_master(s)  # config/crops.yaml -> crops / crop_varieties
         await app.state.processor.recover()  # don't lose messages across restarts
         yield
         await app.state.processor.drain()
@@ -44,6 +48,8 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(webhook.router)
     app.include_router(whatsapp.router)
     app.include_router(admin.router)
+    app.include_router(files.router)
+    app.include_router(ops.router)
 
     @app.get("/health")
     async def health():
