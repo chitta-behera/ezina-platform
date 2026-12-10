@@ -22,7 +22,8 @@ Meta ─POST /webhook─▶ verify HMAC ─▶ parse ─▶ INSERT messages (uni
 * **Claude never writes anything.** It has a single tool (`record_interpretation`) used only to get guaranteed JSON,
   and only for free text at the main menu. Its answer is checked by `workflows/reply_guard.py`; failing answers are
   dropped and only the menu is shown.
-* **Only Ops approve.** Farmers and crops are reviewed through the admin API (approve / reject / request info).
+* **Only Ops approve.** Farmers and crops are reviewed by Ops users in ezina-console (approve / reject / request
+  info), through ezina-core's admin API. ezina-connect only sends the resulting WhatsApp message (see below).
 * **No personal data is stored before consent.** The farmer record is created on consent; answers live in
   `conversation_sessions.answers` until the farmer taps Submit.
 * **Durability:** inbound rows are committed before the 200; unfinished rows (`received`/`processing`) are re-processed at
@@ -69,29 +70,64 @@ Cancel buttons: Cancel is a button only on the review (then *Yes, cancel* / *No,
 or *menu* still works. Anything unexpected asks the same question again.
 
 **Uploads and previews:** the type of every upload (certificate, ID, selfie, crop photos; sent as a photo or as a
-Document) is read from the file's bytes. The admin API returns a signed, expiring link and a `preview` kind (image /
-pdf / download) for each file; files are served with their real `Content-Type` and `Content-Disposition: inline`.
-Open `http://localhost:8000/ops`, paste `ADMIN_API_KEY`, and review farmers and crops with previews.
+Document) is read from the file's bytes and stored with it. Ops see the files in ezina-console: ezina-core's admin API
+returns a signed, expiring link and a `preview` kind (image / pdf / download), and serves the file with its real
+`Content-Type` and `Content-Disposition: inline` (only to a signed-in admin / operation user).
 
 ### Ops review and notifications
+
+Ops review farmers and crops in ezina-console (`/ops/farmers`, `/ops/crops`); **ezina-core owns the review**: it checks
+the transition (only `pending_review` can be decided; a crop only when its farmer is approved), saves the status and a
+`review_actions` row with the Ops user's id, and in the same transaction a `review_notifications` row (an outbox).
+**ezina-connect sends the message**: its notifier (`services/review_notifier.py`, started with the app) polls that
+table every `NOTIFY_POLL_SECONDS`, claims due rows (`FOR UPDATE SKIP LOCKED`), sends through the normal WhatsApp
+outbox and marks the row `sent` / `skipped` (opted out) / `failed`. A failed send is retried with exponential backoff
+(`NOTIFY_RETRY_BASE_SECONDS` … `NOTIFY_RETRY_MAX_SECONDS`, at most `NOTIFY_MAX_ATTEMPTS`), then logged as failed; the
+review decision is never undone. The console shows the message state in each record's history.
 
 Inside the 24h window the farmer gets an interactive message; outside it the template named in `.env`
 (`WHATSAPP_TEMPLATE_FARMER_APPROVED/_REJECTED/_NEEDS_INFO`, `WHATSAPP_TEMPLATE_CROP_APPROVED/_REJECTED/_NEEDS_INFO`;
 see `docs/ezina-spec.md` G for parameters and quick replies). Create and approve them in Meta first.
+
+## Ezina console and ezina-core (accounts and buyers)
+
+`ezina-core/` (FastAPI, port 8001) and `ezina-console/` (Next.js + TypeScript, port 3001) add accounts and buyer
+onboarding on the same database: create account (name, email, password, terms) with an email verification, sign in,
+Continue with Google, password reset; roles admin / operation / buyer (admins create operation users); two buyer
+onboarding screens (buyer profile, business details; identity evidence only for individual traders) and buyer
+verification (Submitted → Verification pending → Needs information / Verified / Rejected / Suspended), and the Ops
+review of farmers and crops (queues, detail pages, approve / reject / request info).
+
+**ezina-core owns every database migration** (ezina-connect's tables included; the shared models live in
+`ezina_domain/`). An existing database is adopted automatically: the first `alembic upgrade head` in ezina-core moves
+ezina-connect's old `alembic_version` row into `alembic_version_core` and continues from there.
+
+```bash
+cd ezina-core && ../.venv/bin/pip install -r requirements.txt && ../.venv/bin/python -m alembic upgrade head
+../.venv/bin/python -m app.cli create-admin --email you@ezina.ai --first Your --last Name
+../.venv/bin/python -m uvicorn app.main:app --reload --port 8001
+cd ../ezina-console && pnpm install && pnpm dev            # http://localhost:3001
+```
+
+Settings are in the root `.env` (see `.env.example`, section ezina-core). Details: `ezina-core/README.md`,
+`ezina-console/README.md`.
 
 ## Layout
 
 ```
 ezina-connect/app/
   main.py config.py database.py logging_config.py enums.py
-  api/        webhook.py whatsapp.py (internal send) admin.py dependencies.py
+  api/        webhook.py whatsapp.py (internal send) dependencies.py
   services/   whatsapp_service claude_service conversation_service message_processor
               farmer_service media_service storage_service rate_limiter ops_notifier container
-  services/   + crop_service review_service identity_service doc_extract_service face_verify_service
+  services/   + crop_service review_notifier identity_service doc_extract_service face_verify_service
   workflows/  routing farmer_flow crop_flow identity_flow crop_catalog validators units reply_guard messages
   config/     id_documents.yaml crops.yaml
   models/ schemas/ prompts/farmer_assistant.txt
-ezina-connect/migrations/   Alembic        ezina-connect/tests/   pytest (+ fixtures/ sample Meta payloads)
+ezina-connect/tests/   pytest (+ fixtures/ sample Meta payloads)
+ezina_domain/     shared SQLAlchemy models, enums, storage, file types, review field groups (both apps import it)
+ezina-core/       FastAPI: accounts, buyers, Ops review API, ALL migrations (ezina-core/migrations/)
+ezina-console/    Next.js: buyer onboarding, buyer review, Ops review of farmers and crops
 ezina_id_verify/  ID verification (AWS Rekognition): name extraction + face match; ezina_id_verify/tests/  pytest
 ```
 
@@ -100,9 +136,10 @@ ezina_id_verify/  ID verification (AWS Rekognition): name extraction + face matc
 ```bash
 python -m venv .venv && source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+pip install -e .                                            # ezina_id_verify + ezina_domain (shared models)
 cp .env.example .env                                        # fill in values
+cd ezina-core && alembic upgrade head && cd ..              # the schema (all modules) is migrated by ezina-core
 cd ezina-connect
-alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -113,7 +150,7 @@ PostgreSQL (Neon / Supabase pooled strings such as `postgresql://…?sslmode=req
 rewritten for asyncpg and prepared-statement caching is disabled for PgBouncer).
 
 Docker: `docker build -t ezina-connect . && docker run --env-file .env -p 8000:8000 ezina-connect`
-(runs `alembic upgrade head`, then Uvicorn on `$PORT`).
+(runs Uvicorn on `$PORT`; run ezina-core's `alembic upgrade head` against the database before deploying).
 
 ## Connect Meta WhatsApp Cloud API
 
@@ -137,21 +174,10 @@ Replying outside the 24h window needs an approved template (see `WHATSAPP_TEMPLA
 # send a message (inside the 24h window the farmer must have written to you in the last 24h)
 curl -X POST localhost:8000/api/whatsapp/send -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
      -d '{"to":"+254712345678","text":"Hello from Ezina"}'
-# farmers awaiting review
-curl -H "X-API-Key: $ADMIN_API_KEY" "localhost:8000/api/admin/farmers?status=pending_review"
-# approve / reject (note required) / request_info (fields from GET /api/admin/review-fields); notifies the farmer
-curl -X POST -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
-     localhost:8000/api/admin/farmers/<id>/review -d '{"action":"approve","ops_user":"ops1"}'
-# crops awaiting review, and the same review call for a crop
-curl -H "X-API-Key: $ADMIN_API_KEY" "localhost:8000/api/admin/crops?status=pending_review"
-curl -X POST -H "X-API-Key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
-     localhost:8000/api/admin/crops/<id>/review -d '{"action":"request_info","fields":["photos"],"note":"Blurry"}'
-# what buyers may see
-curl -H "X-API-Key: $ADMIN_API_KEY" "localhost:8000/api/admin/crops?visible_to_buyers=true"
-# release a human handoff
-curl -X POST -H "X-API-Key: $ADMIN_API_KEY" localhost:8000/api/admin/farmers/<id>/handoff/release
 ```
-The admin API and `/api/whatsapp/send` are **disabled (503) while `ADMIN_API_KEY` is empty**.
+`/api/whatsapp/send` is **disabled (503) while `ADMIN_API_KEY` is empty**. The Ops review (farmers, crops, files,
+handoff release) is ezina-core's `/api/admin/*`, used by ezina-console after sign-in (admin or operation role); see
+`ezina-core/README.md`.
 
 Replay a sample webhook without Meta (sign the body with your app secret):
 
@@ -314,10 +340,10 @@ pytest ezina_id_verify      # the ID verification module
 Anthropic and Meta are mocked (scripted `FakeClaude`, `httpx.MockTransport`); the DB is a temporary SQLite file.
 Covers: webhook verification/signatures, message types, media storage, status callbacks, duplicates, out-of-order
 messages, startup recovery; validators and unit conversions; routing by status and the server-side crop block; both
-flows end to end (Back/Skip/Cancel, edit, resume, unexpected input); My crops edit/delete/history; Ops review +
-notifications (template quick replies); buyer visibility; uploads by byte type and previews; ID, name check and face
-check; migrations (0007 and 0008 refuse
-non-empty tables); Claude structured output; 24h window, retries, anonymisation, log masking.
+flows end to end (Back/Skip/Cancel, edit, resume, unexpected input); My crops edit/delete/history; review
+notifications from the outbox (in window / template quick replies / opted out / retry with backoff / give up);
+buyer visibility; uploads by byte type; ID, name check and face check; Claude structured output; 24h window,
+retries, anonymisation, log masking. The review API, file links and the migrations are tested in ezina-core.
 
 ## Behaviour notes / decisions
 

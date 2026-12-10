@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* Ezina brand tokens, copied from ezina-web/packages/ui/src/theme.css (the console is self-contained). */
+@theme {
+  --color-navy: #0c1e34;
+  --color-navy-deep: #081627;
+  --color-cream: #fdfcf7;
+  --color-paper: #ffffff;
+  --color-orange: #fc4a1a;
+  --color-orange-strong: #d4370c; /* buttons with white text */
+  --color-orange-stronger: #b02d08;
+  --color-orange-ink: #c2330b; /* orange text on cream/white */
+  --color-orange-wash: #fdf3ee;
+  --color-ink: #1d2a38;
+  --color-muted: #5a6570;
+  --color-line: #e8e2d4;
+  --color-ok: #1e7a46;
+  --color-ok-wash: #e6f4ec;
+  --color-warn: #a34a06;
+  --color-warn-wash: #fdf1e1;
+  --color-bad: #b42318;
+  --color-bad-wash: #fdecea;
+  --color-focus: #2563eb;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-display: var(--font-franklin), var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  --radius-btn: 10px;
+  --radius-card: 14px;
+}
+
+html { background: var(--color-cream); color: var(--color-ink); }
+body { font-family: var(--font-sans); }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }

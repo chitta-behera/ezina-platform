@@ -6,6 +6,7 @@ corrections, resuming after a pause and needs_info updates need no special cases
 """
 from __future__ import annotations
 
+from ezina_domain.review_fields import FARMER_FIELD_LABELS
 from app.enums import FarmerType, Step
 from app.schemas.conversation import Draft
 from app.workflows import identity_flow
@@ -66,14 +67,7 @@ GROUPS: dict[str, list[Step]] = {
     "id_document": [Step.COLLECT_ID_DOCUMENT],
     "selfie": [Step.COLLECT_SELFIE],
 }
-GROUP_LABELS = {
-    "name": "Name",
-    "farmer_type": "Farmer type",
-    "address": "Address",
-    "organization": "Organization details",
-    "id_document": "ID document",
-    "selfie": "Selfie",
-}
+GROUP_LABELS = FARMER_FIELD_LABELS  # shared with ezina-core (ezina_domain.review_fields)
 
 
 def is_org(d: Draft) -> bool:

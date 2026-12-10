@@ -1,11 +1,11 @@
-"""WhatsApp outbound behaviour, 24h window, retries, admin API (spec tests 18-20)."""
+"""WhatsApp outbound behaviour, 24h window, retries, review notifications (spec tests 18-20)."""
 from datetime import timedelta
 
 import httpx
 from sqlalchemy import select
 
-from app.database import utcnow
-from app.models import ConversationSession, Message, ReviewActionLog
+from app.database import aware, utcnow
+from app.models import ConversationSession, Message
 from app.services.whatsapp_service import (
     TEXT_LIMIT, buttons_payload, list_payload, split_text, template_payload,
 )
@@ -127,95 +127,122 @@ async def test_send_api_requires_key_and_valid_body(env):
     assert (await _send(env, to=WA_ID, text="x", template={"name": "t"})).status_code == 422
 
 
-async def test_admin_disabled_when_key_not_configured(env):
+async def test_send_api_disabled_when_key_not_configured(env):
     env.c.settings.admin_api_key = type(env.c.settings.admin_api_key)("")
-    r = await env.client.get("/api/admin/farmers", headers=H)
+    r = await env.client.post("/api/whatsapp/send", json={"to": WA_ID, "text": "x"}, headers=H)
     assert r.status_code == 503
 
 
-# 20. admin review + notification ---------------------------------------------------------
+async def test_the_ops_review_api_is_no_longer_served_here(env):
+    """It moved to ezina-core (/api/admin/... behind the console sign-in)."""
+    for path in ("/api/admin/farmers", "/api/admin/crops", "/ops"):
+        assert (await env.client.get(path, headers=H)).status_code == 404
+
+
+# 20. review decisions (recorded by ezina-core) -> WhatsApp, from the review_notifications outbox ---------------
 async def _registered(env):
     await env.register_until("submit")
     return (await env.farmer()).id
 
 
-async def test_admin_list_and_view_farmer(env):
-    fid = await _registered(env)
-    r = await env.client.get("/api/admin/farmers", params={"status": "pending_review"}, headers=H)
-    assert r.json()["total"] == 1 and r.json()["items"][0]["full_name"] == "John Kamau"
-    assert (await env.client.get("/api/admin/farmers", params={"status": "approved"}, headers=H)).json()["total"] == 0
-    assert (await env.client.get("/api/admin/farmers", params={"status": "VERIFIED"}, headers=H)).status_code == 422
-    d = (await env.client.get(f"/api/admin/farmers/{fid}", headers=H)).json()
-    assert d["address_text"] == "Kiamba Village, Njoro, Nakuru" and d["country"] == "BW"
-    assert d["consent_text_version"] and d["organization"] is None
-    assert sorted(x["kind"] for x in d["identity_documents"]) == ["ID_FRONT", "SELFIE"]
-    assert "storage_key" not in str(d["identity_documents"])  # identity images: no storage key, a signed link only
-    assert d["session"]["current_flow"] is None and d["review_history"] == []
-    fields = (await env.client.get("/api/admin/review-fields", headers=H)).json()
-    assert "address" in fields["farmer"] and "location" not in fields["farmer"] and "photos" in fields["crop"]
-
-
-async def test_admin_approve_records_the_action_and_notifies_in_window(env):
+async def test_approval_is_sent_in_the_window_and_the_outbox_row_is_marked_sent(env):
     fid = await _registered(env)
     before = len(env.graph.sent)
-    r = await env.client.post(f"/api/admin/farmers/{fid}/review",
-                              json={"action": "approve", "note": "Site visit done", "ops_user": "ops1"}, headers=H)
-    assert r.status_code == 200 and r.json()["status"] == "approved"
-    f = await env.farmer()
-    assert f.status == "approved" and f.reviewed_by == "ops1" and f.reviewed_at is not None
-    (act,) = await env.all(ReviewActionLog, ReviewActionLog.entity_id == fid)
-    assert (act.entity_type, act.action, act.ops_user_id) == ("farmer", "approve", "ops1")
+    await env.decide("farmer", fid, "approve", note="Site visit done", ops_user="ops1")
     assert len(env.graph.sent) == before + 1
     assert env.graph.last()["type"] == "interactive" and "approved" in env.graph.texts()[-1].lower()
+    (n,) = await env.notifications()
+    assert (n.status, n.result, n.attempts) == ("sent", "sent:interactive", 1) and n.sent_at and n.message_id
+    (msg,) = await env.all(Message, Message.id == n.message_id)
+    assert msg.status == "sent" and msg.wa_id == E164
 
 
-async def test_admin_request_info_outside_window_uses_template_with_quick_reply(env):
+async def test_request_info_outside_window_uses_template_with_quick_reply(env):
     fid = await _registered(env)
     async with env.c.db.sessionmaker() as s, s.begin():
         (await s.execute(select(ConversationSession))).scalars().one().last_inbound_at = utcnow() - timedelta(days=3)
-    r = await env.client.post(f"/api/admin/farmers/{fid}/review",
-                              json={"action": "request_info", "fields": ["selfie"], "note": "Photo unclear"}, headers=H)
-    assert r.status_code == 200
+    await env.decide("farmer", fid, "request_info", fields=["selfie"], note="Photo unclear")
     sent = env.graph.last()
     assert sent["type"] == "template" and sent["template"]["name"] == "farmer_needs_info"
     comps = sent["template"]["components"]
     assert "Photo unclear" in comps[0]["parameters"][0]["text"]
     assert comps[1]["parameters"][0]["payload"] == "farmer_update"
-    f = await env.farmer()
-    assert f.status == "needs_info" and f.review_requested_fields == ["selfie"]
-
-
-async def test_admin_cannot_review_an_unsubmitted_farmer_or_use_invalid_action(env):
-    await env.register_until("name")
-    fid = (await env.farmer()).id
-    r = await env.client.post(f"/api/admin/farmers/{fid}/review", json={"action": "approve"}, headers=H)
-    assert r.status_code == 409
-    r = await env.client.post(f"/api/admin/farmers/{fid}/review", json={"action": "VERIFIED"}, headers=H)
-    assert r.status_code == 422
+    assert (await env.notifications())[0].result == "sent:template"
+    await env.quick_reply("farmer_update", "Update details")  # the quick reply opens the update flow
+    assert await env.step() == "COLLECT_SELFIE"
 
 
 async def test_opted_out_farmer_is_not_notified(env):
     fid = await _registered(env)
     await env.text("STOP")
     before = len(env.graph.sent)
-    await env.client.post(f"/api/admin/farmers/{fid}/review", json={"action": "reject", "note": "x"}, headers=H)
+    await env.decide("farmer", fid, "reject", note="x")
     assert len(env.graph.sent) == before
+    assert (await env.notifications())[0].status == "skipped"
 
 
-async def test_handoff_release(env):
+async def test_a_failed_send_keeps_the_decision_and_is_retried_with_backoff(env, caplog):
+    from app.services.review_notifier import ReviewNotifier
+    fid = await _registered(env)
+    before = len(env.graph.sent)
+    env.graph.fail_with = [httpx.Response(500, json={"error": {"message": "boom"}})] * 3  # one attempt = 3 tries
+    with caplog.at_level("WARNING"):
+        await env.decide("farmer", fid, "approve")
+    (n,) = await env.notifications()
+    assert (n.status, n.attempts) == ("pending", 1) and "boom" in n.last_error
+    assert aware(n.next_attempt_at) > utcnow() + timedelta(seconds=20)  # backoff: about 30 s
+    assert (await env.farmer()).status == "approved"  # the review is saved whatever WhatsApp does
+    assert any("will retry" in r.message for r in caplog.records)
+    assert await ReviewNotifier(env.c).process_due() == 0  # not due yet
+    async with env.c.db.sessionmaker() as s, s.begin():  # time passes
+        from app.models import ReviewNotification
+        (await s.get(ReviewNotification, n.id)).next_attempt_at = utcnow()
+    assert await ReviewNotifier(env.c).process_due() == 1
+    (n,) = await env.notifications()
+    assert (n.status, n.attempts, n.last_error) == ("sent", 2, None) and len(env.graph.sent) == before + 1
+
+
+async def test_the_notifier_gives_up_after_the_maximum_attempts(env, caplog):
+    from app.models import ReviewNotification
+    from app.services.review_notifier import ReviewNotifier
+    fid = await _registered(env)
+    env.graph.fail_with = [httpx.Response(500, json={"error": {"message": "boom"}})] * 100
+    await env.decide("farmer", fid, "approve")
+    for _ in range(env.c.settings.notify_max_attempts - 1):
+        async with env.c.db.sessionmaker() as s, s.begin():
+            (await s.get(ReviewNotification, (await env.notifications())[0].id)).next_attempt_at = utcnow()
+        await ReviewNotifier(env.c).process_due()
+    (n,) = await env.notifications()
+    assert (n.status, n.result, n.attempts) == ("failed", "failed:gave_up", env.c.settings.notify_max_attempts)
+    assert any("giving up" in r.message for r in caplog.records)
+
+
+async def test_outside_the_window_without_a_template_fails_at_once_and_is_not_retried(env):
+    fid = await _registered(env)
+    env.c.settings.whatsapp_template_farmer_approved = ""
+    async with env.c.db.sessionmaker() as s, s.begin():
+        (await s.execute(select(ConversationSession))).scalars().one().last_inbound_at = utcnow() - timedelta(days=3)
+    await env.decide("farmer", fid, "approve")
+    (n,) = await env.notifications()
+    assert (n.status, n.result, n.attempts) == ("failed", "failed:no_template", 1)
+
+
+async def test_the_bot_stays_silent_during_a_handoff_until_ops_release_it(env):
+    """The release itself is an ezina-core endpoint; here: the flag it clears."""
     from app.enums import Intent
     from tests.conftest import make_ai
     await env.approved_farmer()
     env.claude.push(make_ai(Intent.REQUEST_HUMAN_SUPPORT))
     await env.text("I want to talk to a person")
-    fid = (await env.farmer()).id
     assert (await env.sess()).handoff
     n = len(env.graph.sent)
     await env.text("hello?")
     assert len(env.graph.sent) == n  # the bot is silent during handoff
-    assert (await env.client.post(f"/api/admin/farmers/{fid}/handoff/release", headers=H)).status_code == 200
-    assert not (await env.sess()).handoff
-    assert (await env.client.post(f"/api/admin/farmers/{fid}/handoff/release", headers=H)).status_code == 409
+    async with env.c.db.sessionmaker() as s, s.begin():
+        sess = (await s.execute(select(ConversationSession))).scalars().one()
+        sess.handoff, sess.handoff_reason, sess.resume_step = False, None, None
+    await env.text("hi")
+    assert len(env.graph.sent) > n
 
 
 async def test_anonymise_farmer_removes_personal_data(env):
@@ -239,3 +266,11 @@ async def test_log_masking():
     assert mask_phone("+26771234567") == "+26******567"
     s = scrub("to 26771234567 with Bearer abc.def-123 and access_token=XYZ123")
     assert "26771234567" not in s and "abc.def" not in s and "XYZ123" not in s
+
+
+def test_the_review_field_groups_match_the_shared_definition():
+    """ezina-core validates request_info against ezina_domain.review_fields; every group must map to steps here."""
+    from app.workflows import crop_flow, farmer_flow
+    from ezina_domain.review_fields import CROP_FIELD_LABELS, FARMER_FIELD_LABELS
+    assert set(farmer_flow.GROUPS) == set(FARMER_FIELD_LABELS) and farmer_flow.GROUP_LABELS is FARMER_FIELD_LABELS
+    assert set(crop_flow.GROUPS) == set(CROP_FIELD_LABELS) and crop_flow.GROUP_LABELS is CROP_FIELD_LABELS

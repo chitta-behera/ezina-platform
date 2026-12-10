@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-07
+Last updated: 2026-12-09
 
 ## Phases
 
@@ -15,9 +15,83 @@ Last updated: 2026-12-07
 | 2 | `ADD_FARM`, `UPDATE_PROFILE`, single-farm flow | **Replaced** by Crop Registration / My crops and the needs_info update flow (farms are gone) |
 | 3 | Harvest availability flow, opportunity notifications | **Pending** (the `harvests` table was dropped in `0007`; crop_registrations carries expected harvest month and quantity) |
 | 3 | Prompt-evaluation script (~30 messages, real Claude API, on demand) | **Pending** |
+| Console (2026-12-08) | New modules `ezina-core` (FastAPI: accounts, roles, buyer onboarding + verification, own tables / `alembic_version_core`) and `ezina-console` (Next.js + TS): create account + email verification, sign in, Continue with Google, password reset, admin creates operation users, 2 buyer onboarding screens, buyer review | **Built** (SQLite-tested + end-to-end over HTTP; PostgreSQL, real Zoho, real Google and a real browser not yet) |
+| Ops move (2026-12-09) | Farmer and crop Ops review moved from ezina-connect to **ezina-core** (`/api/admin/*`, admin / operation sign-in, 409 on concurrent decisions) and **ezina-console** (`/ops/farmers`, `/ops/crops`); shared models in `ezina_domain/`; ezina-core owns all migrations (automatic adoption of the old history); decision messages via the `review_notifications` outbox sent by ezina-connect with retry; ezina-connect's admin API, file links and `/ops` page removed | **Built** (SQLite-tested; PostgreSQL, a real browser and live WhatsApp not yet) |
+| Buying requests (2026-12-09) | Verified buyers create / edit / pause / resume / cancel / renew buying requests (ezina-core `app/buying/`, `/api/buyer/buying-requests`); Ops review in `/ops/buying-requests` (409 on stale versions); hourly expiry in the buyer's time zone; email outbox `notification_events`; matching query; migration `core_0003` | **Built** (SQLite-tested; PostgreSQL, real emails and a real browser not yet) |
+| Matching + prices (2026-12-10) | Buyer–farmer matching (ezina-core `app/matching/`: one eligibility helper, hard rules + 0–100 score with configurable weights, reasons and flags, threshold, idempotent upsert, invalidation, background jobs with leases and run log); Ops queue / detail / group view / settings in ezina-console; farmer WhatsApp with Interested / Not interested via ezina-connect and ezina-core's internal API; buyer matches section, daily digest, contact sharing on connect; `admin_areas` (KE counties + sub-counties, BW districts + towns, IN states); price intelligence (offers / deals / market CSV, nightly week + month stats, ≥3-buyer publish rule, price hint, Ops dashboard); migrations `core_0004`, `core_0005` | **Built** (SQLite-tested; PostgreSQL, a real browser, live WhatsApp and real emails not yet) |
 | Web | Marketing site www.ezina.ai (`ezina-web/`, pnpm workspace: `apps/web` + `packages/ui` + `packages/config`), static export for Cloudflare Pages | **Built, not deployed** (content placeholders open; see below) |
 
 ## What is working
+
+- **2026-12-10: Matching and price intelligence.** ezina-core 211 tests (55 new: rules and score tiers, flags, weights
+  from settings, place resolution, eligibility on both sides incl. buyer suspended / deactivated, idempotent re-runs,
+  invalidation and revival, edits sending approved matches back to review, threshold, Ops queue filters / detail /
+  group view / review / 409 / bulk approve with re-check, auto-approve, settings validation and audit, farmer message
+  privacy, daily limit, stale match not sent, internal API token and wa_id checks, both interested → connected with
+  contacts, buyer digest once a day, job lock and failure log, nightly schedule; prices: units, percentiles, offer live
+  periods, ≥3-buyer rule, groups, currencies, CSV import errors, combined excludes unpublished, internal prices;
+  migrations `core_0004` / `core_0005` with downgrade refusals). ezina-connect 384 tests (15 new: match message,
+  template with button payloads, skip when not eligible / opted out, button relay and replies, outages, connected
+  message). ezina-console 36 tests, lint, typecheck and build pass.
+- **2026-12-10: Clearer job names in /ops/settings/matching.** The "Background jobs" section lists each job with a
+  plain name, a one-line description (what it does, how often it runs) and a "Run now" button (admins); the run
+  history uses the same names under "Recent runs". Names: Match new approvals (`match_triggers`), Send approved
+  matches to farmers (`match_sweep`), Full re-match (`match_nightly`), Email buyers their new matches
+  (`buyer_digest`, formerly "Buyer daily email", which read as if it covered farmers too), Update price figures
+  (`price_aggregation`), Expire old buying requests (`expiry`). Wording only; the jobs are unchanged. ezina-console
+  36 tests, lint, typecheck and build pass.
+- **2026-12-10: `delete-farmer` command (testing only).** `cd ezina-core && ../.venv/bin/python -m app.cli
+  delete-farmer --phone +2547…` removes a farmer and everything about them (rows and stored files: crops, uploads, ID
+  photos, decisions, matches, conversation, messages) so one test phone can register again; asks for the phone number
+  to confirm (`--yes` skips). Off unless `CORE_ALLOW_FARMER_DELETE=true`. Command line only: on request, there is no
+  console button or API for it. ezina-core 217 tests (4 new).
+- **2026-12-10: Buyers find their matches from the email and the dashboard.** The match email linked to `/buyer`,
+  but matches are shown only on the request page ("Matched farmers"), so buyers saw nothing. Now: the email groups the
+  matches by request, each with an "Open it" link to `/buyer/requests/{id}#matches`; the button opens that request when
+  all matches are for one request (the dashboard otherwise); the "connected" email also opens `#matches`. The buyer's
+  request list API returns `matches: {count, awaiting_you}` per request, and the dashboard shows "N new farmer
+  matches: say if you're interested" (or "N matched farmers") linking to the section, which scrolls into view. HTML
+  emails now keep single line breaks (`<br>`), which they dropped before in every email. ezina-core 213 tests (2 new),
+  ezina-console 37 tests (1 new), lint, typecheck and build pass. Found while checking: emails of 9 Dec were queued
+  but never sent because ezina-core ran with `CORE_JOBS_ENABLED=false` (the email sender runs with the jobs); sent
+  after the restart with `true` on 10 Dec.
+
+- **2026-12-09: Buying requests.** ezina-core 156 tests (79 new: validation and unit normalisation, catalog checks,
+  permissions (unverified / suspended / other buyer / roles), every transition and refused ones, edit active → back to
+  review, renew, 409 on stale versions and two reviewers at once, Ops note rules and audit, approve blocked for
+  unverified buyers / expired requests, queue filters and diff, expiry job for date / window / recurring and KE vs IN
+  time zones, expiring-soon once without a version bump, matching query, email outbox send / retry / give up / skip;
+  2 new migration tests for `core_0003`). ezina-console 26 component tests, lint, typecheck and build pass.
+  ezina-connect 369 tests pass (`phone_country` moved to `ezina_domain`, re-exported).
+
+- **2026-12-09: Ops review moved to ezina-core / ezina-console.** ezina-core 75 tests (incl. 24 Ops review: permissions,
+  queues and filters, detail, transitions, crop needs an approved farmer, required reason / note / fields, two
+  reviewers at once → one 200 and one 409, stale page → 409, audit, outbox row, diff since approval, file links,
+  happy path; 10 migration tests: fresh database, adoption of ezina-connect's `alembic_version`, unknown revision,
+  0007 / 0008 refusals). ezina-connect 369 tests (flows unchanged; notifier: sent in window, template outside it,
+  opted-out skip, retry with backoff, give up, no template; field groups equal the shared ones). ezina-console 16
+  component tests (Vitest + RTL), lint, typecheck and build pass.
+
+- **2026-12-08: ezina-core + ezina-console.** ezina-core: 41 tests pass; console: lint, typecheck and build pass;
+  ezina-connect still 381 tests. Checked end to end over HTTP through the console proxy (SQLite): sign up →
+  logged email link → verify → profile → identity upload (type from the bytes, inline preview) → submit; admin
+  (CLI) → start verification → verify; create operation user → invite email; cross-site POST refused (403); Google
+  start returns 503 while unconfigured (button hidden). Both modules' migrations applied to one database:
+  ezina-connect's autogenerate leaves the 7 ezina-core tables alone (without the new filter it would have
+  proposed dropping them).
+  - Create account (first/last name, email, password + confirm, terms checkbox, stored with `TERMS_VERSION`), email
+    verification (24 h link, resend, sign-in blocked until verified), sign in / out, forgot / reset password, lockout
+    after 5 failures, argon2id, httpOnly session cookie (hash stored), Origin check on every state change.
+  - Continue with Google (PKCE + state + nonce; terms box required on sign-up; links to an existing account by email;
+    unknown account on sign-in → sign-up).
+  - Roles admin / operation / buyer; `python -m app.cli create-admin`; admin creates operation users (set-password
+    email), resends invites, deactivates / reactivates (signs out at once).
+  - Buyer onboarding: screen 1 buyer profile (phone E.164, type, company name — optional for individual traders);
+    screen 2 business details + registration certificate (save for later / submit); individual traders: identity
+    evidence only. Buyer status page with the team's note.
+  - Buyer review (admin + operation): list by status with counts and search, detail with document previews, actions
+    with required notes (needs information / reject / suspend), history, email to the buyer on every change;
+    suspend / reinstate admin only.
 
 - **2026-12-07: Farmer Registration fixes (ezina-connect).** 379 automated tests pass.
   - No Back / Cancel buttons on any question in either flow; each question shows only its own options (+ Skip on
@@ -229,6 +303,23 @@ Last updated: 2026-12-07
   config, 502 SMTP failure, header-injection stripped); lint, typecheck (incl. functions) and build pass.
 
 ## Known issues / not verified
+- **Ops move (2026-12-09):** not run on Supabase PostgreSQL yet: the first `cd ezina-core && alembic upgrade head`
+  adopts the existing `alembic_version` (expected `0008`) into `alembic_version_core`, drops it, and creates
+  `review_notifications` (`core_0002`). The concurrency paths use Postgres features (advisory locks, `FOR UPDATE SKIP
+  LOCKED`) that SQLite ignores, so the 409 test proves the compare-and-swap, not the locks. Not clicked through in a
+  browser; no live WhatsApp send of a decision. With the local media backend ezina-core must run on the same
+  machine as ezina-connect (it reads the same folders); use S3 in production. Old `review_actions` rows carry the
+  free-text `ops_user` (e.g. "ops1") as `ops_user_id`; new ones carry the console user's id (the history shows the
+  name when it is a user id). Decisions made before the move have no `review_notifications` row (their messages
+  were sent at the time). The Docker image no longer runs migrations: run ezina-core's before deploying.
+- **ezina-core / ezina-console (2026-12-08):** not yet run against Supabase PostgreSQL (run
+  `cd ezina-core && ../.venv/bin/python -m alembic upgrade head`), not with real Zoho SMTP or a real Google OAuth
+  client, and the pages have not been clicked through in a real browser (built and served; API flows tested with
+  curl). The Zoho account is in the India data centre: `ZOHO_SMTP_HOST` must be `smtp.zoho.in` (with `smtp.zoho.com` Zoho
+  answers 535 Authentication Failed; checked 2026-12-08: login and sender accepted on `.in`). Failed sends are logged
+  as `email NOT sent: … <error>`. Phone OTP is not built (`phone_verified_at` stays empty). Buyer documents are
+  stored on local disk (`CORE_MEDIA_DIR`): use a private bucket before production. Sign-in lockout is per account
+  (no IP rate limit yet). Terms / Privacy links point at www.ezina.ai (drafts pending legal review).
 - **Farmer Registration fixes (2026-12-07):** migration `0008` is tested on SQLite only; it stops while any farmer
   still has a county / sub-county / village (delete those test rows first). The owner's `.env` sets
   `IDENTITY_MIN_IMAGE_PX=600`, overriding the new default 500: change it to 500. The `/ops` page and the previews are
@@ -284,6 +375,25 @@ Last updated: 2026-12-07
 
 ## Pending tasks
 
+- Matching + prices go-live: run `cd ezina-core && alembic upgrade head` on Supabase (`core_0004` seeds 402 areas and
+  resolves existing request locations; `core_0005`); review the area list (`ezina-core/app/geo/data/admin_areas.csv`:
+  sub-counties have no own centroid, the county's is used); set the same random `CORE_INTERNAL_TOKEN` for ezina-core
+  and ezina-connect and `CORE_INTERNAL_URL` for ezina-connect; create the Meta templates `ezina_match_found` (6 body
+  params, two quick replies "Interested" / "Not interested") and `ezina_match_connected` (4 params) and set
+  `WHATSAPP_TEMPLATE_MATCH_*`; approve one match end to end on a test phone; check the digest and connected emails.
+  Deals as a price source are an interface only (no deals table yet).
+
+- Buying requests go-live: run `cd ezina-core && alembic upgrade head` on Supabase (`core_0003`), check the seeded
+  countries / grades, run exactly one ezina-core instance with `CORE_JOBS_ENABLED=true` (or several: the jobs are
+  safe to run concurrently), create and approve a request in the browser, and check the emails arrive. Matching
+  itself (using `active_buying_requests()`) is not built yet.
+- Ops move go-live: deploy ezina-core and ezina-connect together (ezina-connect without the notifier would leave
+  decisions unsent; they are sent when it starts), run `cd ezina-core && alembic upgrade head` on Supabase, give Ops
+  users the `operation` role, click through `/ops/farmers` and `/ops/crops`, and make one decision of each kind on
+  a test phone.
+0. Console go-live: `alembic upgrade head` for ezina-core on Supabase, create the first admin, add the Zoho and
+   Google settings to `.env`, register the Google redirect URI, click through every page in a browser; then phone
+   OTP, a private bucket for buyer documents, and an IP rate limit on the auth endpoints.
 1. Finish live testing of the full registration flow on WhatsApp and fix anything found.
 2. Verify against Neon/Supabase PostgreSQL (run `alembic upgrade head`, process messages, check advisory locks).
 3. Farmer/Crop Registration go-live: delete the test rows, run `alembic upgrade head` on PostgreSQL, create the six
@@ -301,6 +411,66 @@ Last updated: 2026-12-07
    point www.ezina.ai at the project, redirect the apex, and add a WAF rate-limiting rule for `/api/contact`.
 
 ## Decisions (with reasons)
+
+### Matching and prices (2026-12-10)
+
+- **`admin_areas` table (option 1A)** seeded from a CSV, free text kept as fallback: location scoring needs real places;
+  a field's pin is mapped to the nearest county centroid (≤120 km).
+- **Pairs below the threshold are not stored;** an open match that falls below is `invalidated` ("score below
+  threshold"), so the Ops queue only holds real candidates and nothing is lost (it comes back if it rises again).
+- **One match per WhatsApp message, at most one per farmer per day, best score first:** farmers are not flooded;
+  the rest wait in `ops_approved`.
+- **Contacts are shared automatically on `connected`** (farmer: WhatsApp template; buyer: email), only after both
+  said yes and Ops connected them.
+- **Farmer answers go through ezina-core's internal API** (service token), so ezina-core alone owns match state;
+  ezina-connect only relays the tap and words the reply.
+- **Job leases in a `job_locks` table** instead of advisory locks: Supabase's PgBouncer makes session locks unreliable.
+- **Offer prices: the per-kg midpoint, one observation per live week and area, published only with ≥3 buyers;**
+  percentiles by the midpoint method; currencies never mixed.
+
+### Buying requests (2026-12-09)
+- "Approved buyer" = the existing `verified` buyer status; suspended buyers keep read access only.
+- Sourcing locations are free text (`buying_request_locations.location_text`), no admin-area table yet.
+- Buyer country from the phone's calling code (`buyers.country`, shared `ezina_domain/phone_country.py`); currency and
+  time zone from the `countries` table. Expiry = end of the last day in that time zone.
+- Emails only, through a new `notification_events` outbox in ezina-core (same pattern as `review_notifications`), so
+  a failed email never undoes a state change and other channels can be added later.
+- Renew is allowed for active, paused and expired requests at any time; the dashboard highlights it within 7 days of
+  expiry. Drafts never expire (their dates are checked on submit).
+- Locking by `version` (`expected_version`), not `updated_at`; the expiry warning flag is written without bumping it so
+  a buyer's open page stays valid.
+
+### Ops review move (2026-12-09)
+- **Shared package `ezina_domain/`** for the farmer/crop models (both apps use the package name `app`, so neither can
+  import the other); ezina-connect re-exports them under the old paths, so its flows did not change.
+- **ezina-core owns all migrations** (one history, `alembic_version_core`; ezina-connect's `0001`–`0008` moved over
+  unchanged, `core_0002` merges). Existing databases are adopted automatically on the first upgrade instead of a
+  manual `alembic stamp` (less to get wrong on deploy).
+- **Notifications through a shared-database outbox** (`review_notifications`), written in the decision's transaction
+  and sent by ezina-connect (the only module that talks to WhatsApp): no extra service or broker, nothing lost if a
+  send fails or ezina-connect is down, retried with backoff, state visible to Ops.
+- `ops_reviewer` = the existing `operation` role; admin can do everything. Request info needs a note **and** at least
+  one field group (the farmer is sent back to exactly those steps).
+- Concurrency: advisory lock + compare-and-swap + `expected_updated_at` from the page → 409 `conflict`; the console
+  shows "This record was just updated by someone else. Reload to see the latest."
+- Console tests: Vitest + React Testing Library (no browser e2e setup exists; the happy path is an API test in
+  ezina-core).
+
+### ezina-core / ezina-console (2026-12-08)
+- Same database as ezina-connect (owner's request) but separate tables, a separate Alembic history
+  (`alembic_version_core`) and `include_object` filters on both sides, so neither module's migrations touch the other.
+- The console proxies `/api/*` to ezina-core: one origin, first-party httpOnly cookie, no CORS; server-side sessions
+  (revocable) instead of JWTs. Google sign-in is done server-side with httpx (no auth library): PKCE + state + nonce,
+  ID token taken directly from Google's token endpoint over TLS.
+- Email through Zoho SMTP (owner's choice), same variable names as the website. With no SMTP settings, emails are
+  logged with their link so local development works.
+- Console scope: buyers + users; farmer / crop review stays on ezina-connect's `/ops` (owner's choice; superseded on
+  2026-12-09: the Ops review moved to ezina-core / ezina-console). Buyer review by
+  admin and operation; suspend / reinstate and user management admin only (owner's choice).
+- Onboarding states `profile` and `business` precede the requested statuses so the console knows which screen to
+  show; "Needs information" lets the buyer edit and resubmit (→ Submitted). Rejected is final.
+- Company name is required for every buyer type except individual trader; website is the only optional business
+  field.
 
 ### Farmer Registration fixes (2026-12-07)
 - Questions carry only their own options; Cancel is a button only on the review (owner's request). Typed back /

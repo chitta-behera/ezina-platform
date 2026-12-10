@@ -6,9 +6,6 @@ from __future__ import annotations
 
 import io
 import logging
-import os
-import subprocess
-import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -22,9 +19,8 @@ from app.models import ConversationSession, Farmer, IdentityDocument, Media, Mes
 from app.services.claude_service import build_user_message
 from app.services.identity_service import IdentityRejected
 from app.workflows import messages as M
-from tests.conftest import ADMIN_KEY, make_ai, make_image
+from tests.conftest import make_ai, make_image
 
-ADMIN = {"X-API-Key": ADMIN_KEY}
 
 
 # ------------------------------------------------------------------ helpers
@@ -341,9 +337,7 @@ async def test_id_can_be_replaced_from_the_review(env):
 async def test_needs_info_on_the_selfie_asks_only_for_a_new_selfie(env):
     await env.register_until("submit")
     f = await env.farmer()
-    r = await env.client.post(f"/api/admin/farmers/{f.id}/review", headers=ADMIN,
-                              json={"action": "request_info", "fields": ["selfie"], "note": "Selfie is too dark"})
-    assert r.status_code == 200
+    await env.decide("farmer", f.id, "request_info", fields=["selfie"], note="Selfie is too dark")
     await env.button(M.BTN_FARMER_UPDATE, "Update details")
     assert await env.step() == "COLLECT_SELFIE"
     await env.identity_image()
@@ -373,7 +367,7 @@ async def test_identity_data_never_appears_in_claude_prompts(env):
     await env.identity_image()
     await env.button(M.BTN_SUBMIT, "Submit")
     f = await env.farmer()
-    await env.client.post(f"/api/admin/farmers/{f.id}/review", headers=ADMIN, json={"action": "approve"})
+    await env.decide("farmer", f.id, "approve")
     assert env.claude.contexts == []  # the registration never called Claude
     env.claude.push(make_ai(Intent.GENERAL_QUESTION, text="We keep it private."))
     await env.text("why did you need a selfie?")  # menu free text: the only place Claude is used
@@ -388,22 +382,16 @@ async def test_identity_data_never_appears_in_claude_prompts(env):
     assert not hasattr(ctx, "images")
 
 
-# ------------------------------------------------------------------ admin view
-async def test_admin_sees_identity_status_and_metadata_but_no_storage_keys(env):
+# ------------------------------------------------------------------ what the Ops review (ezina-core) reads
+async def test_identity_status_and_rows_after_a_skipped_selfie(env):
     await env.register_until("id")
     await env.button(M.BTN_SKIP, "Skip")
     await env.button(M.BTN_SUBMIT, "Submit")
     f = await env.farmer()
-    r = await env.client.get("/api/admin/farmers", params={"status": "pending_review"}, headers=ADMIN)
-    item = r.json()["items"][0]
-    assert (item["id_document_status"], item["selfie_status"]) == ("RECEIVED", "DEFERRED")
-    body = (await env.client.get(f"/api/admin/farmers/{f.id}", headers=ADMIN)).json()
-    assert sorted(d["kind"] for d in body["identity_documents"]) == ["ID_FRONT"]
-    assert all(d["status"] == "ACCEPTED" and "storage_key" not in d for d in body["identity_documents"])
-    keys = [d.storage_key for d in await identity_rows(env)]
-    assert keys and not any(k in str(body) for k in keys)  # never the storage key; a signed, short-lived link
-    link = body["identity_documents"][0]["file"]
-    assert link["preview"] == "image" and link["url"].startswith("/api/admin/files/identity/")
+    assert (f.status, f.id_document_status, f.selfie_status) == ("pending_review", "RECEIVED", "DEFERRED")
+    rows = await identity_rows(env)
+    assert [(d.kind, d.status) for d in rows] == [("ID_FRONT", "ACCEPTED")]
+    assert rows[0].storage_key and rows[0].mime_type == "image/jpeg"  # served by ezina-core via a signed link
 
 
 # ------------------------------------------------------------------ deletion
@@ -455,90 +443,6 @@ def test_redaction_unit():
     assert redact_id_numbers("2.5 hectares, 12 bags") == ("2.5 hectares, 12 bags", False)
     assert redact_id_numbers("it is 1234-5678-9012 ok")[1] and "1234" not in redact_id_numbers("1234-5678-9012")[0]
     assert redact_id_numbers("ABCDE1234F")[1] and redact_id_numbers("")[1] is False
-
-
-# ------------------------------------------------------------------ migrations
-def _alembic(db: Path, *args: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{db.as_posix()}"}
-    root = Path(__file__).resolve().parent.parent
-    return subprocess.run([sys.executable, "-m", "alembic", *args], cwd=root, env=env, capture_output=True, text=True)
-
-
-def _tables_and_farmer_cols(db: Path):
-    import sqlite3
-    with sqlite3.connect(db) as c:
-        tables = {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
-        cols = {r[1] for r in c.execute("pragma table_info(farmers)")}
-    return tables, cols
-
-
-NEW_TABLES = {"farmers", "farmer_organizations", "crops", "crop_varieties", "crop_registrations",
-              "crop_registration_history", "review_actions", "media", "conversation_sessions", "identity_documents",
-              "messages"}
-OLD_TABLES = {"farms", "farmer_crops", "harvests", "farm_documents", "verifications", "conversations"}
-
-
-def test_migrations_on_a_fresh_database_reach_the_new_schema_and_reverse(tmp_path):
-    db = tmp_path / "fresh.db"
-    r = _alembic(db, "upgrade", "head")
-    assert r.returncode == 0, r.stderr
-    tables, cols = _tables_and_farmer_cols(db)
-    assert NEW_TABLES <= tables and not (OLD_TABLES & tables)
-    assert {"status", "farmer_type", "address_text", "address_lat", "address_lng", "consent_text_version"} <= cols
-    assert not ({"state", "district", "village"} & cols)
-    assert _alembic(db, "upgrade", "head").returncode == 0  # idempotent
-    r = _alembic(db, "downgrade", "0006")
-    assert r.returncode == 0, r.stderr
-    tables, cols = _tables_and_farmer_cols(db)
-    assert OLD_TABLES <= tables and "crop_registrations" not in tables and "registration_status" in cols
-    r = _alembic(db, "upgrade", "head")
-    assert r.returncode == 0, r.stderr
-    assert NEW_TABLES <= _tables_and_farmer_cols(db)[0]
-
-
-def test_migration_0007_refuses_to_run_when_the_old_tables_have_rows(tmp_path):
-    import sqlite3
-    db = tmp_path / "busy.db"
-    assert _alembic(db, "upgrade", "head").returncode == 0
-    assert _alembic(db, "downgrade", "0006").returncode == 0
-    with sqlite3.connect(db) as c:
-        c.execute("insert into farmers (id, wa_id, consent_given, registration_status, verification_status, "
-                  "id_document_status, selfie_status, opted_out, created_at, updated_at) values "
-                  "('a', '+1', 0, 'IN_PROGRESS', 'NOT_SUBMITTED', 'NOT_PROVIDED', 'NOT_PROVIDED', 0, "
-                  "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    r = _alembic(db, "upgrade", "head")
-    assert r.returncode != 0 and "farmers (1 rows)" in r.stderr and "Nothing was changed" in r.stderr
-    tables, cols = _tables_and_farmer_cols(db)
-    assert "registration_status" in cols and "farm_documents" in tables  # untouched
-    with sqlite3.connect(db) as c:
-        assert c.execute("select version_num from alembic_version").fetchone() == ("0006",)
-        assert c.execute("select count(*) from farmers").fetchone() == (1,)  # no data deleted
-
-
-def test_migration_0008_refuses_when_a_farmer_still_has_a_county_and_runs_when_empty(tmp_path):
-    import sqlite3
-    db = tmp_path / "addr.db"
-    assert _alembic(db, "upgrade", "head").returncode == 0
-    assert _alembic(db, "downgrade", "0007").returncode == 0
-    tables, cols = _tables_and_farmer_cols(db)
-    assert {"state", "district", "village"} <= cols and "address_text" not in cols
-    with sqlite3.connect(db) as c:
-        c.execute("insert into farmers (id, wa_id, consent_given, status, language, country, state, "
-                  "id_document_status, selfie_status, opted_out, created_at, updated_at) values "
-                  "('a', '+254700000001', 1, 'in_progress', 'en', 'KE', 'Nakuru', 'NOT_PROVIDED', 'NOT_PROVIDED', 0, "
-                  "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    r = _alembic(db, "upgrade", "head")
-    assert r.returncode != 0 and "0008" in r.stderr and "Nothing was changed" in r.stderr
-    with sqlite3.connect(db) as c:
-        assert c.execute("select version_num from alembic_version").fetchone() == ("0007",)
-        assert c.execute("select state from farmers").fetchone() == ("Nakuru",)  # no data deleted
-        c.execute("update farmers set state = null")
-    r = _alembic(db, "upgrade", "head")  # nothing to lose: runs, the farmer row stays
-    assert r.returncode == 0, r.stderr
-    tables, cols = _tables_and_farmer_cols(db)
-    assert {"address_text", "address_lat", "address_lng"} <= cols and "state" not in cols
-    with sqlite3.connect(db) as c:
-        assert c.execute("select count(*) from farmers").fetchone() == (1,)
 
 
 def test_pdf_render_scale_makes_a_card_sized_page_readable():

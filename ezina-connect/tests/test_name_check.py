@@ -21,7 +21,7 @@ from app.services import doc_extract_service
 from app.services.doc_extract_service import DocExtractService
 from app.workflows import identity_flow
 from app.workflows import messages as M
-from tests.conftest import ADMIN_KEY, make_image
+from tests.conftest import make_image
 
 ID_NAME = "Mokoena Thabo Zuma"  # a distinctive name "printed on the ID": must never leak
 
@@ -431,15 +431,11 @@ async def test_extracted_name_never_reaches_logs_claude_or_farmer_messages(env, 
         assert secret not in json.dumps((await draft(env)))
 
 
-async def test_admin_detail_returns_the_extracted_name_and_the_result(env, api):
+async def test_the_id_row_keeps_the_extracted_name_and_the_result_for_the_ops_review(env, api):
     await to_passport(env)
-    f = await env.farmer()
-    r = await env.client.get(f"/api/admin/farmers/{f.id}", headers={"X-API-Key": ADMIN_KEY})
-    (ident,) = [d for d in r.json()["identity_documents"] if d["kind"] == "ID_FRONT"]
-    assert ident["extracted_name"] == ID_NAME and ident["name_check_status"] == "MISMATCH"
-    assert ident["name_match_score"] is not None and ident["name_check_attempts"] == 1
-    listing = await env.client.get("/api/admin/farmers", headers={"X-API-Key": ADMIN_KEY})
-    assert ID_NAME not in listing.text
+    ident = await front(env)
+    assert ident.extracted_name == ID_NAME and ident.name_check_status == "MISMATCH"
+    assert ident.name_match_score is not None and ident.name_check_attempts == 1
 
 
 async def test_the_check_never_verifies_a_farmer(env, api):
@@ -528,12 +524,10 @@ async def test_an_id_photo_message_is_unaffected_by_the_pdf_rule(env, api):
     assert (await front(env)).name_check_status == "MATCHED"
 
 
-async def test_admin_detail_shows_how_the_name_was_read(env, api):
+async def test_the_id_row_records_how_the_name_was_read(env, api):
     await to_passport(env)
-    f = await env.farmer()
-    r = await env.client.get(f"/api/admin/farmers/{f.id}", headers={"X-API-Key": ADMIN_KEY})
-    (ident,) = [d for d in r.json()["identity_documents"] if d["kind"] == "ID_FRONT"]
-    assert ident["name_extract_method"] == "label" and ident["name_extract_confidence"] == 0.85
+    ident = await front(env)
+    assert ident.name_extract_method == "label" and float(ident.name_extract_confidence) == 0.85
 
 
 async def test_a_photo_whose_name_was_not_found_is_kept_for_the_face_check_and_the_review(env, api):
@@ -608,52 +602,3 @@ async def test_another_farmers_id_photo_is_still_refused(env, api):
         s.add(_old_id_row(uuid.uuid4(), photo, "SUPERSEDED", "OTHERMEDIA"))  # another farmer's
     await env.identity_image(data=photo)
     assert "already been used" in env.graph.texts()[-1] and await env.step() == "COLLECT_ID_DOCUMENT"
-
-
-# ------------------------------------------------------------------ 9. migration 0004
-def _alembic(db, *args):
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    env = {**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{db.as_posix()}"}
-    root = Path(__file__).resolve().parent.parent
-    return subprocess.run([sys.executable, "-m", "alembic", *args], cwd=root, env=env, capture_output=True, text=True)
-
-
-def _ident_cols(db) -> set[str]:
-    import sqlite3
-
-    with sqlite3.connect(db) as c:
-        return {r[1] for r in c.execute("pragma table_info(identity_documents)")}
-
-
-NEW_COLS = {"name_check_status", "name_match_score", "extracted_name", "name_checked_at", "name_check_attempts"}
-
-
-def test_migration_0004_adds_the_name_check_columns_and_is_reversible(tmp_path):
-    import sqlite3
-
-    db = tmp_path / "old.db"
-    with sqlite3.connect(db) as c:  # identity_documents as it was before the name check
-        c.execute("create table identity_documents (id CHAR(32) primary key, farmer_id CHAR(32), kind varchar(10), "
-                  "status varchar(12), created_at datetime, updated_at datetime)")
-        c.execute("insert into identity_documents (id, kind, status) values ('a', 'ID_FRONT', 'ACCEPTED')")
-    assert _alembic(db, "stamp", "0003").returncode == 0
-    r = _alembic(db, "upgrade", "0006")  # (0007 refuses to run while identity_documents has rows)
-    assert r.returncode == 0, r.stderr
-    assert NEW_COLS <= _ident_cols(db)
-    with sqlite3.connect(db) as c:  # existing rows keep their data; the attempt counter starts at 0
-        assert c.execute("select kind, name_check_status, name_check_attempts from identity_documents").fetchall() == [("ID_FRONT", None, 0)]
-    assert _alembic(db, "downgrade", "0003").returncode == 0
-    assert not NEW_COLS & _ident_cols(db)
-
-
-def test_migration_0004_on_a_fresh_database_is_a_no_op_after_0001(tmp_path):
-    db = tmp_path / "fresh.db"
-    assert _alembic(db, "upgrade", "head").returncode == 0
-    assert NEW_COLS <= _ident_cols(db)
-    assert _alembic(db, "upgrade", "head").returncode == 0
-
-

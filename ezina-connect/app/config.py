@@ -42,16 +42,31 @@ class Settings(BaseSettings):
     whatsapp_template_crop_approved: str = ""  # {{1}} crop name
     whatsapp_template_crop_rejected: str = ""  # {{1}} crop name, {{2}} reason
     whatsapp_template_crop_needs_info: str = ""  # {{1}} crop name, {{2}} note; quick reply "Edit crop" (dynamic payload)
+    # buyer matches (outbox `farmer_match_notifications`, written by ezina-core)
+    whatsapp_template_match_found: str = ""  # {{1}} crop, {{2}} buyer, {{3}} quantity, {{4}} price, {{5}} delivery,
+    #                                          {{6}} buyer's district; quick replies "Interested" / "Not interested"
+    whatsapp_template_match_connected: str = ""  # {{1}} crop, {{2}} buyer name, {{3}} company, {{4}} phone
+
+    # --- ezina-core internal API (farmers' answers to buyer matches) ---
+    core_internal_url: str = "http://localhost:8001"
+    core_internal_token: SecretStr = SecretStr("")  # the same value as ezina-core's CORE_INTERNAL_TOKEN
 
     # --- Database ---
     database_url: str = "sqlite+aiosqlite:///./ezina_dev.db"
 
     # --- Admin ---
     admin_api_key: SecretStr = SecretStr("")
-    admin_file_url_ttl_seconds: int = 3600  # signed file links in the admin API / Ops dashboard
     ops_webhook_url: str = ""  # optional: POSTed on human handoff
 
     # --- Media ---
+    # WhatsApp notifications for Ops review decisions (outbox `review_notifications`, written by ezina-core)
+    notify_enabled: bool = True
+    notify_poll_seconds: float = 5.0
+    notify_max_attempts: int = 6
+    notify_retry_base_seconds: int = 30  # 30 s, 1, 2, 4, 8 min ... capped by notify_retry_max_seconds
+    notify_retry_max_seconds: int = 1800
+    notify_claim_seconds: int = 120  # lease while one instance sends a claimed row
+
     media_storage_backend: str = "local"  # local | s3
     media_local_dir: str = "./media_store"
     s3_bucket: str = ""

@@ -1,0 +1,4 @@
+# ezina-core: installed into the shared venv (../.venv) on top of ../requirements.txt
+-r ../requirements.txt
+argon2-cffi>=23.1      # password hashing (argon2id)
+email-validator>=2.1   # EmailStr

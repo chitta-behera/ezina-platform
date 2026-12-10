@@ -44,7 +44,7 @@ Launch market: Kenya only (country KE, language English). Neither is asked; both
 - Python owns the workflow. Routing by farmer status, the step order of both flows, every answer check, and every status change are deterministic Python (app/workflows: routing.py, farmer_flow.py, crop_flow.py, validators.py, units.py).
 - The two registration flows are entirely button/list driven with typed answers checked in Python. They never call Claude.
 - Claude is used for one thing only: free text an approved farmer types at the main menu ("what does Ezina do?", "I want to add my beans"). It returns an intent and a short answer; Python maps the intent to a menu action and checks the answer with the reply guard before sending it.
-- Claude never changes state, never writes to the database, and never decides that anything is complete, approved or verified. Only Ops (admin API) approve, reject or ask for more information.
+- Claude never changes state, never writes to the database, and never decides that anything is complete, approved or verified. Only Ops (signed-in admin / operation users in ezina-console, through ezina-core's admin API) approve, reject or ask for more information.
 
 ### A. WhatsApp Webhook API
 
@@ -173,7 +173,7 @@ My crops (main menu):
 
 Crop statuses: pending_review → approved | rejected | needs_info; any edit → pending_review.
 
-Buyer visibility: only approved, not deleted crops of approved, not deleted farmers. One shared query, `crop_service.buyer_visible_crops()`, used by every buyer-facing read (and by GET /api/admin/crops?visible_to_buyers=true).
+Buyer visibility: only approved, not deleted crops of approved, not deleted farmers. One shared query, `crop_service.buyer_visible_crops()`, used by every buyer-facing read (and by ezina-core's GET /api/admin/crops?visible_to_buyers=true). It lives in `ezina_domain/queries.py`.
 
 ### D. Main-menu intents (Claude)
 
@@ -184,11 +184,11 @@ GREETING, REGISTER_CROP, VIEW_CROPS, CHECK_STATUS, REQUEST_HUMAN_SUPPORT, OPT_OU
 - conversation_sessions, one per phone number (it exists before any farmer record): current_flow (farmer_registration, farmer_update, crop_registration, crop_edit), current_step, answers (JSON, the open flow's answers), editing_entity_id (the crop being edited), resume_step, last_inbound_at (the 24-hour window), last_activity_at, last_processed_wa_ts, handoff fields.
 - Full inbound and outbound message history in `messages` for auditing.
 - Per-farmer ordering (advisory lock), dedupe on messages.wa_message_id, out-of-order messages ignored by WhatsApp timestamp.
-- Opt-out ("STOP"): no messages until "START". Human handoff: the bot stays silent until an admin releases it.
+- Opt-out ("STOP"): no messages until "START". Human handoff: the bot stays silent until Ops release it (ezina-core POST /api/admin/farmers/{id}/handoff/release).
 
 ### F. Database Design
 
-Tables (SQLAlchemy models in app/models, Alembic migrations):
+Tables (SQLAlchemy models in `ezina_domain/models`, shared by ezina-connect and ezina-core; Alembic migrations in `ezina-core/migrations`, which owns the whole schema):
 1. farmers – wa_id (unique), profile_name, full_name, farmer_type, farmer_type_other, language ("en"), country (from the phone number; null if the calling code is unknown), address_text, address_lat, address_lng, consent_given, consent_text_version, consent_at, status, submitted_at, review_note, review_requested_fields, reviewed_by, reviewed_at, id_document_status, selfie_status, verification summary (name_match_status/score, id_extracted_name, face_match_status/score, verification_provider_ref, verification_checked_at), opted_out, deleted_at, anonymized_at.
 2. farmer_organizations – one per farmer (unique farmer_id): org_name, legal_structure, registration_number, member_count, applicant_role.
 3. crops – the crop master list (id slug, names_by_locale, aliases, active, sort_order), synced from app/config/crops.yaml.
@@ -200,6 +200,7 @@ Tables (SQLAlchemy models in app/models, Alembic migrations):
 9. conversation_sessions – see Section E.
 10. identity_documents – unchanged (ID images and selfies, name and face check results).
 11. messages – unchanged.
+12. review_notifications – the outbox of Ops decision messages: review_action_id (unique), entity_type, entity_id, action, note, requested_fields, status (pending / sent / skipped / failed), attempts, next_attempt_at, last_error, result, message_id, sent_at. Written by ezina-core with the decision; processed by ezina-connect (migration core_0002).
 
 Constraints in the database where possible: check constraints for every status and unit; area > 0; expected quantity > 0; sale quantity ≥ 0 and ≤ expected (in kg); kg_per_bag > 0 for bags; harvest month ≥ planting month; unique farmers.wa_id, conversation_sessions.phone, farmer_organizations.farmer_id, messages.wa_message_id.
 
@@ -211,14 +212,18 @@ Migration 0008 replaces farmers.state / district / village with address_text, ad
 
 WhatsAppService (Meta Cloud API): text (split at 4096 characters), reply buttons (max 3, titles ≤ 20) and lists (≤ 10 rows, titles ≤ 24), approved templates with quick-reply button payloads, mark-as-read. Free-form messages only inside the 24-hour window; outside it, a configured template or the message fails visibly. Every outbound message is persisted with its WhatsApp message ID.
 
-Admin endpoints (/api/admin, protected by ADMIN_API_KEY):
-- GET /farmers?status= – list; GET /farmers/{id} – detail with organization, certificate, identity documents (metadata and check results, never storage keys), crops, review history, session and recent messages. Every file (certificate, ID, selfie, crop photo) carries `file: {url, preview, expires_at}`: preview is image | pdf | download.
-- GET /api/admin/files/{media|identity}/{id}?exp=&sig= – the file, for an <img> or <iframe>: an HMAC signature (ADMIN_API_KEY) with an expiry (ADMIN_FILE_URL_TTL_SECONDS, default 3600), or the X-API-Key header. Images and PDFs are served with their real Content-Type (from the bytes when the stored type is generic), `Content-Disposition: inline` and `X-Content-Type-Options: nosniff`; anything else as application/octet-stream, attachment. Identity file views are logged.
-- GET /ops – a minimal Ops review page (static HTML/JS, strict CSP): farmers and crops by status, details with image previews, embedded PDFs and download links, and the review actions. The Ops user types ADMIN_API_KEY; it stays in the tab's sessionStorage.
-- POST /farmers/{id}/review {action: approve | reject | request_info, note, fields, ops_user} – only from pending_review; reject needs a note; request_info needs field groups (GET /review-fields lists them).
-- GET /crops?status=&farmer_id=&visible_to_buyers=&include_deleted= ; GET /crops/{id} – with photos, history and review history.
+Ops review API: **in ezina-core** (`/api/admin/*`, a signed-in admin or operation user; used by the ezina-console pages
+/ops/farmers and /ops/crops). ezina-connect has no admin endpoints; ADMIN_API_KEY protects only POST /api/whatsapp/send.
+All response fields of the former ezina-connect admin API are kept; new ones were only added.
+- GET /farmers/counts; GET /farmers – queue with filters (status, name_match, face_match, flagged, farmer_type, country, submitted_from/to, q), sort and paging; GET /farmers/{id} – detail with organization, certificate, identity documents (metadata and check results, never storage keys), crops, review history (with the notification state), session and recent messages. Every file (certificate, ID, selfie, crop photo) carries `file: {url, preview, expires_at}`: preview is image | pdf | download.
+- GET /files/{media|identity}/{id}?exp=&sig= – the file, for an <img> or <iframe>: needs the staff session and an HMAC signature (CORE_SECRET_KEY) with an expiry (ADMIN_FILE_URL_TTL_SECONDS, default 3600). Images and PDFs are served with their real Content-Type (from the bytes when the stored type is generic), `Content-Disposition: inline` and `X-Content-Type-Options: nosniff`; anything else as application/octet-stream, attachment. Identity file views are logged.
+- POST /farmers/{id}/review {action: approve | reject | request_info, note, fields, expected_updated_at} – only from pending_review; reject needs a note; request_info needs a note and at least one field group (GET /review-fields lists them). The reviewer is the signed-in user (`review_actions.ops_user_id` = user id).
+- GET /crops/counts; GET /crops (status, farmer_id, farmer_status, crop, variety_type, country, harvest_from/to, visible_to_buyers, include_deleted, q, sort, paging); GET /crops/{id} – with photos, history, review history and the changes since the last approval.
 - POST /crops/{id}/review – the same body; approval needs an approved farmer.
-- POST /farmers/{id}/handoff/release.
+- GET /farmers/{id}/review-actions, GET /crops/{id}/review-actions – the audit; POST /farmers/{id}/handoff/release.
+- Concurrency: each decision takes the farmer's advisory lock and updates with a compare-and-swap on the status (and the crop version); a lost race or a stale `expected_updated_at` gets 409 `conflict`.
+
+Delivery: ezina-core writes the decision, a review_actions row and a review_notifications row in one transaction; it never calls WhatsApp. ezina-connect's notifier (services/review_notifier.py) polls the due rows (FOR UPDATE SKIP LOCKED), sends after commit through the normal outbox, and records sent / skipped (opted out) / failed; failures are retried with exponential backoff up to NOTIFY_MAX_ATTEMPTS, then logged. The decision is never undone.
 
 Notifications (interactive inside the 24-hour window, otherwise the template; nothing to opted-out farmers):
 | decision | template (setting) | parameters | quick reply |
@@ -229,6 +234,41 @@ Notifications (interactive inside the 24-hour window, otherwise the template; no
 | crop approved | WHATSAPP_TEMPLATE_CROP_APPROVED | {{1}} crop | – |
 | crop rejected | WHATSAPP_TEMPLATE_CROP_REJECTED | {{1}} crop, {{2}} reason | – |
 | crop needs info | WHATSAPP_TEMPLATE_CROP_NEEDS_INFO | {{1}} crop, {{2}} note | Edit crop (payload cropedit_<id>) |
+
+### H. Buyer buying requests (ezina-core + ezina-console)
+
+Verified buyers post buying requests (crop, variety or Any / Other, grade + quality text, quantity range and unit,
+price range and unit in their country's currency, one-time date or window / weekly / monthly with start and end,
+sourcing locations as free text, collection or delivery, packaging, payment terms and methods). Ops approve, reject
+(reason) or request info (note) in /ops/buying-requests; only `active`, unexpired requests of verified buyers are used
+for matching (`app.buying.queries.active_buying_requests()`). Requests expire at the end of their last day in the
+buyer's time zone (hourly job). Buyers get emails (submitted, approved, rejected, needs info, expiring in 3 days,
+expired) from ezina-core's `notification_events` outbox. Details: `ezina-core/README.md`, "Buying requests".
+
+### I. Buyer–farmer matching and price intelligence (ezina-core + ezina-connect + ezina-console)
+
+ezina-core matches buyer-visible crops (`buyer_visible_crops()`) to active requests of verified buyers
+(`active_buying_requests()`), through one eligibility helper (`app/matching/eligibility.py`). Hard rules: same crop and
+country, variety (when the buyer names one), something for sale, harvest within the delivery period ± the timing
+tolerance. Score 0–100 from location, timing, quantity, variety and grade, with weights, threshold and limits in
+`matching_config` (admins edit them; every change is logged). Pairs below the threshold are not stored. Matching runs
+in background jobs (triggers every 30 s, a 5-minute re-check, a nightly full run), never in a request handler; changes
+that make a pair ineligible close the match at once (`invalidated` / `expired`). One row per pair, re-runs are
+idempotent.
+
+Ops review matches in /ops/matches (approve, bulk approve, reject with a reason, note, connect); auto-approval is a
+setting, off by default. Approving sends the farmer a WhatsApp message (at most one per farmer per day, best score
+first) from the `farmer_match_notifications` outbox, sent by ezina-connect after re-checking the crop, with Interested /
+Not interested buttons that ezina-connect relays to ezina-core's `/internal/matches/{id}/farmer-response` (service
+token). Buyers see matches on the request page and in a daily email. **Privacy:** farmers see "Verified buyer" (or the
+company name if the buyer allows it), the buyer's district and the offer, never contact details; buyers see "Verified
+farmer", the farm's district, harvest month, quantity and photos (signed links), never the name, phone or exact
+location. Contacts are shared only when Ops connect a match both sides are interested in.
+
+Prices: observations from approved offers (per-kg midpoint, weekly), deals (pluggable, none yet) and market CSV
+imports; a nightly job computes median, p25, p75, min, max, counts and change per week and month, per country, crop,
+grade and area. Offer figures are published only with at least 3 different buyers; currencies are never mixed.
+Buyers see a price hint in the request form; Ops see /ops/prices and a price check on each match.
 
 ## 4. Example Workflow
 
@@ -251,7 +291,7 @@ Ezina: Please check your details: … [Submit] [Edit] [Cancel]
 Farmer: [Submit]
 Ezina: Thank you! Your registration has been sent to the Ezina team for review …
 
-Ops approves (POST /api/admin/farmers/{id}/review) → Ezina: "Your farmer registration has been approved ✅ …" [Register a crop] [My crops]
+Ops approves in ezina-console (ezina-core POST /api/admin/farmers/{id}/review; ezina-connect sends the message) → Ezina: "Your farmer registration has been approved ✅ …" [Register a crop] [My crops]
 
 Crop Registration:
 
@@ -278,13 +318,13 @@ ezina-platform/
     ezina-connect/
         app/
             main.py, config.py, database.py, logging_config.py
-            api/            webhook.py, whatsapp.py, admin.py, dependencies.py
+            api/            webhook.py, whatsapp.py, dependencies.py
             services/
                 whatsapp_service.py, claude_service.py, message_processor.py
                 conversation_service.py   (one inbound message → state change + outbox replies; both flows, menu, My crops)
                 farmer_service.py         (consent, submit, cancel, anonymise)
                 crop_service.py           (crop master sync, submit, edit, soft delete, history, buyer_visible_crops)
-                review_service.py         (Ops decisions + notifications)
+                review_notifier.py        (sends Ops decision messages from the review_notifications outbox)
                 media_service.py          (crop photos, certificates; soft/hard delete)
                 identity_service.py, doc_extract_service.py, face_verify_service.py, name_match.py
                 storage_service.py, rate_limiter.py, ops_notifier.py, container.py
@@ -295,13 +335,16 @@ ezina-platform/
                 identity_flow.py  (ID types, challenge, config validation)
                 crop_catalog.py   (crops.yaml loading and matching)
                 validators.py, units.py, messages.py, reply_guard.py, redaction.py
-            models/         farmer.py, organization.py, crop.py (crops, crop_varieties), crop_registration.py (+ history),
-                            review_action.py, media.py, session.py, identity_document.py, message.py
+            models/         re-exports ezina_domain.models
+            (shared with ezina-core in ezina_domain/models: farmer.py, organization.py, crop.py, crop_registration.py
+             (+ history), review_action.py, review_notification.py, media.py, session.py, identity_document.py, message.py)
             schemas/        whatsapp.py, conversation.py (Draft, CropDraft, Reply), ai_response.py
             prompts/        farmer_assistant.txt
             config/         id_documents.yaml, crops.yaml
-        migrations/
         tests/
+    ezina_domain/   shared models, enums, storage, file types, review field groups, buyer_visible_crops
+    ezina-core/     accounts, buyers, the Ops review API, buying requests, migrations/ (the whole schema)
+    ezina-console/  Next.js frontend incl. the Ops review pages
     .env.example, requirements.txt, Dockerfile, README.md
 
 ## 7. Environment Variables
@@ -328,7 +371,8 @@ IDENTITY_MAX_ATTEMPTS=        (default 3)
 IDENTITY_REMINDER_HOURS=      (reminder for deferred ID/selfie)
 IMAGE_QUALITY_CHECK_ENABLED=  (true | false)
 IDENTITY_MIN_IMAGE_PX=        (minimum shorter side, default 500; refused once, then accepted)
-ADMIN_FILE_URL_TTL_SECONDS=   (signed file links in the admin API / Ops page, default 3600)
+ADMIN_FILE_URL_TTL_SECONDS=   (ezina-core: signed file links in the Ops review, default 3600)
+NOTIFY_ENABLED, NOTIFY_POLL_SECONDS, NOTIFY_MAX_ATTEMPTS, NOTIFY_RETRY_BASE_SECONDS, NOTIFY_RETRY_MAX_SECONDS   (decision notifier)
 SELFIE_CHALLENGE_TTL_MINUTES= (e.g. 10)
 PHOTO_BATCH_WAIT_SECONDS=     (default 3: crop photos picked together arrive as separate messages)
 DOC_EXTRACT_ENABLED=          (true | false; default false)
@@ -376,8 +420,8 @@ Unit and integration tests (pytest, pytest-asyncio; Anthropic and Meta mocked; e
 10. Buyer visibility through the one shared query.
 11. Claude client: forced tool, retry once on invalid output, fallback; menu free text routed by intent and guarded.
 12. Identity (tests/test_identity.py, test_name_check.py, test_face_check.py): Kenyan ID (photo or PDF), quality checks, attempts and NEEDS_HELP, typed ID numbers redacted, reused images refused, selfie challenge, name check and face check choices and limits, nothing identity-related in logs, messages or Claude prompts, data deletion.
-13. Migrations: a fresh database reaches the new schema and reverses; 0007 refuses to run, changing nothing, when the old tables have rows; 0008 refuses while a farmer has a county / sub-county / village.
-14. Uploads (tests/test_uploads_preview.py): a .jpg sent as a photo and as a Document, a .JPG reported as application/octet-stream, PNG, PDF; stored type from the bytes; signed links (valid, tampered, expired, wrong kind); inline Content-Type for images and PDFs, attachment otherwise; the /ops page and its CSP. ID size: a ~1600 px WhatsApp-compressed photo and the 1012×638 test card pass; a card-sized PDF renders ≥ 1200 px.
+13. Migrations (ezina-core/tests/test_domain_migrations.py): a fresh database reaches the new schema and reverses; an existing database's ezina-connect history is adopted; 0007 refuses to run, changing nothing, when the old tables have rows; 0008 refuses while a farmer has a county / sub-county / village.
+14. Uploads (tests/test_uploads_preview.py): a .jpg sent as a photo and as a Document, a .JPG reported as application/octet-stream, PNG, PDF; stored type from the bytes; (in ezina-core) signed links (valid, tampered, expired, wrong kind); inline Content-Type for images and PDFs, attachment otherwise. ID size: a ~1600 px WhatsApp-compressed photo and the 1012×638 test card pass; a card-sized PDF renders ≥ 1200 px.
 
 Prompt quality evaluation:
 - Provide a small evaluation script with about 30 realistic farmer messages (informal, misspelt, mixed language, multiple answers, prompt-injection attempts) and expected intents/extractions. Run it against the real Claude API on demand, not in CI.

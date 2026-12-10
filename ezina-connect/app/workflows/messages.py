@@ -36,6 +36,7 @@ CROP_DELETE_YES_PREFIX, BTN_CROP_DELETE_NO = "cropdelyes_", "cropdel_no"
 BTN_FARMER_UPDATE, BTN_REAPPLY = "farmer_update", "farmer_reapply"
 # identity (kept from the earlier flow)
 BTN_NAME_CHANGE, BTN_ID_REUPLOAD = "name_change", "id_reupload"  # name check: mismatch choices
+MATCH_YES_PREFIX, MATCH_NO_PREFIX = "match_yes_", "match_no_"  # + match id: answers to a buyer match
 BTN_SELFIE_NEW = "selfie_new"  # face check mismatch: [Take a new selfie] (the other choice is BTN_ID_REUPLOAD)
 IDTYPE_PREFIX, IDTYPE_NONE = "idtype_", "idtype_none"
 
@@ -560,3 +561,37 @@ HANDOFF = "I'm passing you to a member of the Ezina team. They will contact you 
 RATE_LIMITED = "You are sending messages very quickly. Please wait a moment and try again."
 GENERIC_ERROR = "Sorry, something went wrong on our side. Please send your message again in a moment."
 FALLBACK_AI_DOWN = "Sorry, I didn't catch that."
+
+
+# ================================================================== buyer matches (texts; sent by review_notifier)
+def match_found_text(p: dict) -> str:
+    lines = [f"Good news! A verified buyer is looking for {p.get('crop_variety') or p.get('crop')}.", ""]
+    for label, key in (("Buyer", "buyer"), ("Type", "buyer_type"), ("Wants", "quantity"), ("Grade", "grade"),
+                       ("Price", "price"), ("Delivery", "delivery"), ("How", "fulfilment"),
+                       ("Buyer's area", "district"), ("Payment", "payment_terms"), ("Your crop", "your_crop")):
+        v = p.get(key)
+        if v and v != "-":
+            lines.append(f"{label}: {v}")
+    lines += ["", "Are you interested? Your phone number is shared with the buyer only if you both say yes."]
+    return "\n".join(lines)
+
+
+def match_connected_text(p: dict) -> str:
+    company = p.get("company")
+    who = f"{p.get('buyer_name')} ({company})" if company and company != "-" else p.get("buyer_name")
+    lines = [f"You're connected! {who} wants to buy your {p.get('crop')}.", ""]
+    if p.get("phone") and p["phone"] != "-":
+        lines.append(f"Phone: {p['phone']}")
+    if p.get("email") and p["email"] != "-":
+        lines.append(f"Email: {p['email']}")
+    lines += ["", "Please contact the buyer to agree the details."]
+    return "\n".join(lines)
+
+
+MATCH_INTERESTED = ("Thank you! We have told the buyer you are interested. When the buyer confirms, the Ezina team "
+                    "will connect you.")
+MATCH_BOTH_INTERESTED = "Great news: the buyer is interested too. The Ezina team will share contact details shortly."
+MATCH_NOT_INTERESTED = "Thank you, we won't share your details with this buyer. We will tell you about other buyers."
+MATCH_ALREADY_ANSWERED = "We already have your answer for this buyer. Thank you!"
+MATCH_CLOSED = "Sorry, this buyer request is no longer available."
+MATCH_TRY_LATER = "Sorry, we could not record your answer just now. Please tap the button again in a few minutes."

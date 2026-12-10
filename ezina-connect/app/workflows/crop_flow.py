@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from ezina_domain.review_fields import CROP_FIELD_LABELS
 from app.enums import Step
 from app.schemas.conversation import CropDraft
 from app.workflows import crop_catalog, units
@@ -28,17 +29,7 @@ GROUPS: dict[str, list[Step]] = {
     "sale": [Step.SALE_QTY],
     "photos": [Step.CROP_PHOTOS],
 }
-GROUP_LABELS = {
-    "crop": "Crop",
-    "location": "Farm location",
-    "area": "Area planted",
-    "variety": "Variety",
-    "planting": "Planting month",
-    "harvest": "Harvest month",
-    "quantity": "Expected quantity",
-    "sale": "Quantity for sale",
-    "photos": "Photos",
-}
+GROUP_LABELS = CROP_FIELD_LABELS  # shared with ezina-core (ezina_domain.review_fields)
 
 AREA_OPTIONS = [("acre", "Acres", None), ("hectare", "Hectares", None)]
 QTY_OPTIONS = [("kg", "kg", None), ("bag", "Bags", None), ("tonne", "Tonnes", None)]

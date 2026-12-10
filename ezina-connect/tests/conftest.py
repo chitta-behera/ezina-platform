@@ -250,8 +250,34 @@ class Env:
         f = await self.farmer(wa_id)
         return list(await self.all(CropRegistration, CropRegistration.farmer_id == f.id))
 
-    async def admin(self, method: str, path: str, **kw):
-        return await self.client.request(method, f"/api/admin{path}", headers={"X-API-Key": ADMIN_KEY}, **kw)
+    async def decide(self, entity: str, entity_id, action: str, note: str | None = None,
+                     fields: list[str] | None = None, ops_user: str = "ops-user-1", notify: bool = True):
+        """An Ops decision as ezina-core records it (the review API lives there now): the status change, a
+        review_actions row and a pending review_notifications row in one transaction; then, with `notify`, one
+        pass of ezina-connect's notifier sends the WhatsApp message."""
+        from app.database import utcnow
+        from app.models import ReviewActionLog, ReviewNotification
+        from app.services.review_notifier import ReviewNotifier
+        status = {"approve": "approved", "reject": "rejected", "request_info": "needs_info"}[action]
+        model = Farmer if entity == "farmer" else CropRegistration
+        async with self.c.db.sessionmaker() as s, s.begin():
+            row = await s.get(model, entity_id)
+            assert row.status == "pending_review", row.status
+            row.status, row.review_note, row.review_requested_fields = status, note, fields
+            row.reviewed_by, row.reviewed_at = ops_user, utcnow()
+            act = ReviewActionLog(entity_type=entity, entity_id=entity_id, action=action, note=note,
+                                  requested_fields=fields, ops_user_id=ops_user)
+            s.add(act)
+            await s.flush()
+            s.add(ReviewNotification(review_action_id=act.id, entity_type=entity, entity_id=entity_id, action=action,
+                                     note=note, requested_fields=fields, status="pending", attempts=0,
+                                     next_attempt_at=utcnow()))
+        if notify:
+            await ReviewNotifier(self.c).process_due()
+
+    async def notifications(self):
+        from app.models import ReviewNotification
+        return list(await self.all(ReviewNotification))
 
     # ---- farmer registration (individual farmer, KE)
     FARMER_STEPS = ["start", "consent", "name", "type", "address", "id", "selfie", "submit"]
@@ -281,8 +307,7 @@ class Env:
     async def approved_farmer(self, wa_id: str = WA_ID) -> Farmer:
         await self.register_until("submit", skip_identity=True, wa_id=wa_id)
         f = await self.farmer(to_e164_test(wa_id))
-        r = await self.admin("POST", f"/farmers/{f.id}/review", json={"action": "approve", "ops_user": "ops@test"})
-        assert r.status_code == 200, r.text
+        await self.decide("farmer", f.id, "approve", ops_user="ops@test")
         return await self.farmer(to_e164_test(wa_id))
 
     # ---- crop registration (maize, 2 acres, 20 bags of 90 kg, 10 bags for sale)
@@ -344,6 +369,7 @@ def settings(tmp_path) -> Settings:
         whatsapp_template_farmer_approved="farmer_approved", whatsapp_template_farmer_rejected="farmer_rejected",
         whatsapp_template_farmer_needs_info="farmer_needs_info", whatsapp_template_crop_approved="crop_approved",
         whatsapp_template_crop_rejected="crop_rejected", whatsapp_template_crop_needs_info="crop_needs_info",
+        notify_enabled=False, notify_retry_base_seconds=30, notify_max_attempts=3,
     )
 
 

@@ -27,10 +27,11 @@ COPY requirements.txt .
 # requirements.txt has "-e ." (the local package, for development); here it is installed below instead, not editable
 RUN grep -v '^-e' requirements.txt > requirements.docker.txt && pip install --no-cache-dir -r requirements.docker.txt
 
-# the ID verification module, imported by ezina-connect
+# the ID verification module and the shared domain models (ezina_domain), imported by ezina-connect
 COPY pyproject.toml README.md ./
 COPY ezina_id_verify/ ./ezina_id_verify/
-RUN pip install --no-cache-dir . && rm -rf ezina_id_verify pyproject.toml requirements.docker.txt
+COPY ezina_domain/ ./ezina_domain/
+RUN pip install --no-cache-dir . && rm -rf ezina_id_verify ezina_domain pyproject.toml requirements.docker.txt
 
 COPY ezina-connect/ ./ezina-connect/
 WORKDIR /srv/ezina-connect
@@ -39,5 +40,7 @@ RUN useradd -m app && chown -R app /srv
 USER app
 
 EXPOSE 8000
-# Run migrations, then serve. Use one worker per container; scale by replicas.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Serve. The database schema is migrated by ezina-core (`cd ezina-core && alembic upgrade head`), which owns every
+# migration since the Ops review moved there: run that before starting a new version of this image.
+# Use one worker per container; scale by replicas.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

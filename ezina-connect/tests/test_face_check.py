@@ -22,7 +22,7 @@ from app.services.doc_extract_service import DocExtractService
 from app.services.face_verify_service import FaceResult, FaceVerifyError, FaceVerifyService, classify
 from app.workflows import messages as M
 from app.workflows import reply_guard
-from tests.conftest import ADMIN_KEY, make_image
+from tests.conftest import make_image
 
 SCORE = "41.3"  # the similarity in the default (mismatch) result: must never reach the farmer
 
@@ -563,9 +563,7 @@ async def test_the_running_total_survives_into_a_needs_info_update(env, face):
         (selfie,) = [d for d in await env.all(IdentityDocument) if d.kind == "SELFIE"]
         (await s.get(IdentityDocument, selfie.id)).face_check_attempts = 2
     f = await env.farmer()
-    r = await env.client.post(f"/api/admin/farmers/{f.id}/review", headers={"X-API-Key": ADMIN_KEY},
-                              json={"action": "request_info", "fields": ["id_document"], "note": "Please add your ID"})
-    assert r.status_code == 200
+    await env.decide("farmer", f.id, "request_info", fields=["id_document"], note="Please add your ID")
     face.verdict()  # mismatch
     await env.button("farmer_update", "Update details")
     assert (await draft(env))["face_check_attempts"] == 2 and await env.step() == "COLLECT_ID_DOCUMENT"
@@ -596,19 +594,17 @@ def test_the_reply_guard_allows_a_face_match_statement_only_when_python_supplied
     assert reply_guard.check_reply("The ID card looks fake.", face_result_supplied=True)[0] is False
 
 
-async def test_admin_detail_returns_the_face_result_on_the_selfie_row_only(env, face):
+async def test_the_face_result_is_stored_on_the_selfie_row_only(env, face):
     face.verdict(similarity=82.4, confidence_band="possible_match", warnings=["eyes_closed"], selfie_quality_ok=False)
     await with_selfie(env)
-    f = await env.farmer()
-    r = await env.client.get(f"/api/admin/farmers/{f.id}", headers={"X-API-Key": ADMIN_KEY})
-    ident = r.json()["identity_documents"]
-    (selfie,) = [d for d in ident if d["kind"] == "SELFIE"]
-    (id_front,) = [d for d in ident if d["kind"] == "ID_FRONT"]
-    assert selfie["face_check_status"] == "MISMATCH" and selfie["face_similarity"] == 82.4 and selfie["face_threshold"] == 90.0
-    assert selfie["face_confidence_band"] == "possible_match" and selfie["face_selfie_quality_ok"] is False
-    assert selfie["face_warnings"] == ["eyes_closed"] and "face_distance" not in selfie
-    assert selfie["face_compared_id_document_id"] == id_front["id"] and selfie["face_check_attempts"] == 1
-    assert id_front["face_check_status"] is None and id_front["face_similarity"] is None
+    rows = await env.all(IdentityDocument)
+    (selfie,) = [d for d in rows if d.kind == "SELFIE"]
+    (id_front,) = [d for d in rows if d.kind == "ID_FRONT"]
+    assert selfie.face_check_status == "MISMATCH" and float(selfie.face_similarity) == 82.4
+    assert float(selfie.face_threshold) == 90.0 and selfie.face_confidence_band == "possible_match"
+    assert selfie.face_selfie_quality_ok is False and selfie.face_warnings == ["eyes_closed"]
+    assert selfie.face_compared_id_document_id == id_front.id and selfie.face_check_attempts == 1
+    assert id_front.face_check_status is None and id_front.face_similarity is None
 
 
 # ------------------------------------------------------------------ 10. new behaviour of the Rekognition integration
@@ -700,67 +696,6 @@ async def test_the_flag_for_operations_log_has_no_personal_data(env, face, caplo
     assert "SECRET-NAME-IN-MESSAGE" not in app_log_text(caplog)  # only the AWS error code is kept
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_error_message == "ThrottlingException"
-
-
-# ------------------------------------------------------------------ 11. migration 0005
-def _alembic(db, *args):
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    env = {**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{db.as_posix()}"}
-    root = Path(__file__).resolve().parent.parent
-    return subprocess.run([sys.executable, "-m", "alembic", *args], cwd=root, env=env, capture_output=True, text=True)
-
-
-def _ident_cols(db) -> set[str]:
-    import sqlite3
-
-    with sqlite3.connect(db) as c:
-        return {r[1] for r in c.execute("pragma table_info(identity_documents)")}
-
-
-NEW_COLS = {
-    "face_check_status", "face_compared_id_document_id", "face_verified", "face_distance", "face_threshold",
-    "face_confidence_band", "face_liveness_passed", "face_found_id", "face_found_selfie", "face_model", "face_detector",
-    "face_processing_ms", "face_warnings", "face_error_message", "face_check_attempts", "face_checked_at",
-}
-
-
-def test_migration_0005_adds_the_face_columns_and_is_reversible(tmp_path):
-    import sqlite3
-
-    db = tmp_path / "old.db"
-    with sqlite3.connect(db) as c:  # identity_documents as it was before the face check
-        c.execute("create table identity_documents (id CHAR(32) primary key, farmer_id CHAR(32), kind varchar(10), "
-                  "status varchar(12), created_at datetime, updated_at datetime)")
-        c.execute("insert into identity_documents (id, kind, status) values ('a', 'ID_FRONT', 'ACCEPTED')")
-        c.execute("insert into identity_documents (id, kind, status) values ('b', 'SELFIE', 'ACCEPTED')")
-    assert _alembic(db, "stamp", "0004").returncode == 0
-    r = _alembic(db, "upgrade", "0006")  # (0007 refuses to run while identity_documents has rows)
-    assert r.returncode == 0, r.stderr
-    assert NEW_COLS <= _ident_cols(db)
-    with sqlite3.connect(db) as c:
-        assert c.execute("select kind, face_check_status, face_check_attempts from identity_documents order by id").fetchall() == [
-            ("ID_FRONT", None, 0), ("SELFIE", None, 0)]
-        c.execute("update identity_documents set face_check_status = 'MATCHED' where id = 'b'")  # a selfie may carry it
-        with pytest.raises(sqlite3.IntegrityError):  # any other kind may not
-            c.execute("update identity_documents set face_check_status = 'MATCHED' where id = 'a'")
-        with pytest.raises(sqlite3.IntegrityError):
-            c.execute("update identity_documents set face_distance = 0.5 where id = 'a'")
-        with pytest.raises(sqlite3.IntegrityError):  # and the status must be one of the enum values
-            c.execute("update identity_documents set face_check_status = 'BOGUS' where id = 'b'")
-    assert _alembic(db, "downgrade", "0004").returncode == 0
-    assert not NEW_COLS & _ident_cols(db)
-
-
-def test_migration_0005_on_a_fresh_database_is_a_no_op_after_0001(tmp_path):
-    db = tmp_path / "fresh.db"
-    assert _alembic(db, "upgrade", "head").returncode == 0
-    assert NEW_COLS <= _ident_cols(db)
-    assert _alembic(db, "upgrade", "head").returncode == 0
-    assert _alembic(db, "downgrade", "0004").returncode == 0
-    assert not NEW_COLS & _ident_cols(db)
 
 
 # ------------------------------------------------------------------ a selfie with a problem can be sent again

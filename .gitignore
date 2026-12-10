@@ -11,3 +11,6 @@ media_store_identity/
 *.egg-info/
 build/
 dist/
+core_media/
+node_modules/
+.next/

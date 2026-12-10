@@ -208,7 +208,7 @@ async def test_my_crops_lists_area_harvest_and_status(env):
 async def test_edit_area_goes_back_to_review_with_version_and_history(env):
     await env.approved_farmer()
     crop = await env.register_crop()
-    await env.admin("POST", f"/crops/{crop.id}/review", json={"action": "approve"})
+    await env.decide("crop", crop.id, "approve")
     await env.button(f"{M.CROP_EDIT_PREFIX}{crop.id}", "Edit")
     await env.list_reply("edit_area", "Area")
     assert await env.step() == "AREA_VALUE"
@@ -305,26 +305,13 @@ async def test_farmer_approval_notification_offers_crop_registration(env):
     assert [(a.entity_type, a.action, a.ops_user_id) for a in acts] == [("farmer", "approve", "ops@test")]
 
 
-async def test_farmer_review_requires_pending_review_and_valid_input(env):
-    await env.register_until("consent")
-    f = await env.farmer()
-    r = await env.admin("POST", f"/farmers/{f.id}/review", json={"action": "approve"})
-    assert r.status_code == 409  # still in progress
-    await env.register_until("submit", skip_identity=True, wa_id="254722222222")
-    g = await env.farmer("+254722222222")
-    assert (await env.admin("POST", f"/farmers/{g.id}/review", json={"action": "reject"})).status_code == 422
-    assert (await env.admin("POST", f"/farmers/{g.id}/review",
-                            json={"action": "request_info", "fields": ["shoe_size"]})).status_code == 422
-    r = await env.admin("POST", f"/farmers/{g.id}/review", json={"action": "request_info", "fields": ["address"],
-                                                                 "note": "Which village?"})
-    assert r.status_code == 200 and (await env.farmer("+254722222222")).status == "needs_info"
+# (review rules — pending only, reason / note / fields required — are tested in ezina-core, which owns the review)
 
 
 async def test_crop_decisions_notify_with_the_crop_name(env):
     await env.approved_farmer()
     crop = await env.register_crop()
-    r = await env.admin("POST", f"/crops/{crop.id}/review", json={"action": "reject", "note": "Photos are blurry"})
-    assert r.status_code == 200
+    await env.decide("crop", crop.id, "reject", note="Photos are blurry")
     assert "Maize" in env.graph.texts()[-1] and "blurry" in env.graph.texts()[-1]
     assert (await env.crops())[0].status == "rejected"
 
@@ -338,9 +325,7 @@ async def test_crop_needs_info_quick_reply_opens_the_crop_for_editing(env, setti
         await s.execute(ConversationSession.__table__.update().values(last_inbound_at=None))
         await s.commit()
     await env.db(close_window)
-    r = await env.admin("POST", f"/crops/{crop.id}/review",
-                        json={"action": "request_info", "fields": ["photos"], "note": "Please send clearer photos"})
-    assert r.status_code == 200
+    await env.decide("crop", crop.id, "request_info", fields=["photos"], note="Please send clearer photos")
     tpl = env.graph.last()
     assert tpl["type"] == "template" and tpl["template"]["name"] == "crop_needs_info"
     comps = tpl["template"]["components"]
@@ -356,25 +341,14 @@ async def test_crop_needs_info_quick_reply_opens_the_crop_for_editing(env, setti
     assert c.status == "pending_review" and c.version == 2
 
 
-async def test_crop_cannot_be_approved_for_a_farmer_who_is_not_approved(env):
-    await env.approved_farmer()
-    crop = await env.register_crop()
-
-    async def demote(s):
-        await s.execute(Farmer.__table__.update().values(status="needs_info"))
-        await s.commit()
-    await env.db(demote)
-    r = await env.admin("POST", f"/crops/{crop.id}/review", json={"action": "approve"})
-    assert r.status_code == 409
-
-
 async def test_opted_out_farmer_is_not_notified(env):
     await env.register_until("submit", skip_identity=True)
     await env.text("STOP")
     f = await env.farmer()
     n = len(env.graph.sent)
-    r = await env.admin("POST", f"/farmers/{f.id}/review", json={"action": "approve"})
-    assert r.json()["notification"].startswith("not_sent") and len(env.graph.sent) == n
+    await env.decide("farmer", f.id, "approve")
+    (notif,) = await env.notifications()
+    assert (notif.status, notif.result) == ("skipped", "skipped:opted_out") and len(env.graph.sent) == n
 
 
 # ------------------------------------------------------------------ buyer visibility (one shared rule)
@@ -384,15 +358,13 @@ async def test_buyer_visibility_only_approved_crops_of_approved_farmers_not_dele
     b = await env.register_crop()
     c = await env.register_crop()
     for crop in (a, b, c):
-        await env.admin("POST", f"/crops/{crop.id}/review", json={"action": "approve"})
+        await env.decide("crop", crop.id, "approve")
     await env.register_crop()  # pending: not visible
     await env.button(f"{M.CROP_DELETE_YES_PREFIX}{b.id}", "Yes")  # deleted: not visible
 
     async def visible(s):
         return {r.id for r in (await s.execute(crop_service.buyer_visible_crops())).scalars()}
     assert await env.db(visible) == {a.id, c.id}
-    r = await env.admin("GET", "/crops", params={"visible_to_buyers": "true"})
-    assert {i["id"] for i in r.json()["items"]} == {str(a.id), str(c.id)}
 
     async def demote(s):
         await s.execute(Farmer.__table__.update().values(status="needs_info"))
@@ -401,15 +373,15 @@ async def test_buyer_visibility_only_approved_crops_of_approved_farmers_not_dele
     assert await env.db(visible) == set()  # the farmer is no longer approved
 
 
-async def test_admin_crop_detail_has_history_and_photos(env):
+async def test_a_submitted_crop_has_its_history_and_photos(env):
+    """What the Ops crop detail (ezina-core) reads: the submit snapshot and the two photos owned by the crop."""
+    from app.models import CropRegistrationHistory, Media
     await env.approved_farmer()
     crop = await env.register_crop()
-    r = await env.admin("GET", f"/crops/{crop.id}")
-    body = r.json()
-    assert r.status_code == 200 and len(body["photos"]) == 2 and body["history"][0]["change_type"] == "submit"
-    f = await env.farmer()
-    r = await env.admin("GET", f"/farmers/{f.id}")
-    assert r.status_code == 200 and r.json()["crops"][0]["crop_name"] == "Maize"
+    (h,) = await env.all(CropRegistrationHistory, CropRegistrationHistory.crop_registration_id == crop.id)
+    assert h.change_type == "submit" and h.version == 1 and len(h.data_json["photo_ids"]) == 2
+    photos = await env.all(Media, Media.owner_id == crop.id)
+    assert len(photos) == 2 and {p.owner_type for p in photos} == {"crop"}
 
 
 # ------------------------------------------------------------------ reliability

@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from app.api import admin, files, ops, webhook, whatsapp
+from app.api import webhook, whatsapp
 from app.config import get_settings
 from app.logging_config import setup_logging
 from app.services.container import Container
 from app.services.message_processor import MessageProcessor
+from app.services.review_notifier import ReviewNotifier
 from app.services import crop_service
 from app.workflows import crop_catalog, identity_flow
 
@@ -35,7 +36,10 @@ def create_app(container: Container | None = None) -> FastAPI:
         async with c.db.sessionmaker() as s, s.begin():
             await crop_service.sync_master(s)  # config/crops.yaml -> crops / crop_varieties
         await app.state.processor.recover()  # don't lose messages across restarts
+        app.state.notifier = ReviewNotifier(c)
+        app.state.notifier.start()  # Ops decisions recorded by ezina-core -> WhatsApp
         yield
+        await app.state.notifier.stop()
         await app.state.processor.drain()
         if owned:
             await c.aclose()
@@ -47,9 +51,7 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     app.include_router(webhook.router)
     app.include_router(whatsapp.router)
-    app.include_router(admin.router)
-    app.include_router(files.router)
-    app.include_router(ops.router)
+    # The Ops review API (farmers, crops, files) and the /ops page moved to ezina-core / ezina-console.
 
     @app.get("/health")
     async def health():

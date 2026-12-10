@@ -39,6 +39,7 @@ from app.models import ConversationSession, Farmer, IdentityDocument, Media, Mes
 from app.schemas.conversation import Button, CropDraft, Draft, ListRow, Reply
 from app.services import crop_service, farmer_service
 from app.services.claude_service import ClaudeContext
+from app.services.core_client import CoreError
 from app.services.container import Container
 from app.services.identity_service import IdentityRejected
 from app.services.media_service import MediaRejected
@@ -158,6 +159,10 @@ class ConversationService:
         if not self.c.limiter.allow(t.wa_id):
             return await self._send(t, Reply(M.RATE_LIMITED))
 
+        bid = t.content.get("button_id") if mtype in ("interactive", "button") else None
+        if bid and bid.startswith((M.MATCH_YES_PREFIX, M.MATCH_NO_PREFIX)) and t.farmer is not None:
+            return await self._match_answer(t, bid)  # works in and out of a flow; the flow is left as it was
+
         status = t.farmer.status if t.farmer else None
         if not routing.flow_allowed(t.sess.current_flow, status):  # e.g. a crop flow of a farmer no longer approved
             log.info("open flow dropped", extra={"flow": t.sess.current_flow, "status": status})
@@ -165,6 +170,32 @@ class ConversationService:
         if t.sess.current_flow:
             return await self._in_flow(t)
         await self._idle(t)
+
+    async def _match_answer(self, t: Turn, bid: str) -> None:
+        """Interested / Not interested on a buyer match: ezina-core records it (internal API), we only reply."""
+        yes = bid.startswith(M.MATCH_YES_PREFIX)
+        match_id = bid[len(M.MATCH_YES_PREFIX if yes else M.MATCH_NO_PREFIX):]
+        try:
+            uuid.UUID(match_id)
+        except ValueError:
+            return await self._send(t, Reply(M.MATCH_CLOSED))
+        try:
+            out = await self.c.core.farmer_response(match_id, t.wa_id, "interested" if yes else "not_interested")
+        except CoreError as e:
+            if e.status in (404, 409, 422):
+                return await self._send(t, Reply(M.MATCH_CLOSED))
+            return await self._send(t, Reply(M.MATCH_TRY_LATER))
+        log.info("match answer recorded", extra={"farmer": mask_phone(t.wa_id), "status": out.get("status")})
+        answered = out.get("farmer_response")
+        if answered and answered != ("interested" if yes else "not_interested"):
+            text = M.MATCH_ALREADY_ANSWERED
+        elif not yes:
+            text = M.MATCH_NOT_INTERESTED
+        elif out.get("status") in ("both_interested", "connected"):
+            text = M.MATCH_BOTH_INTERESTED
+        else:
+            text = M.MATCH_INTERESTED
+        await self._send(t, Reply(text))
 
     # ================================================================== helpers
     async def _send(self, t: Turn, reply: Reply) -> None:
