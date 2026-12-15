@@ -93,8 +93,15 @@ def stamp_country(state: FlowState, wa_id: str) -> None:
     """The farmer's registration country (and, for a farmer draft, the ID country), unless already set."""
     if not state.country:
         state.country = countries.farmer_profile(country_from_phone(wa_id)).country
-    if isinstance(state, Draft) and not state.id_country:
-        state.id_country = countries.farmer_profile(state.country).id_country
+    if isinstance(state, Draft):
+        # the ID country is the number's own country (not the wording fallback): ZM → NRC, IN → Aadhaar, BW → Omang;
+        # a country without ID documents gets the generic photo ID. Drafts saved before this fix (an Indian number
+        # with the Kenyan ID) are corrected while no ID photo has been accepted yet.
+        own = (country_from_phone(wa_id) or "").upper()
+        if state.id_country != own and not (state.id_front_doc or state.id_received):
+            if state.id_country:
+                state.id_type, state.id_back_required = None, False
+            state.id_country = own
 
 
 def _norm(text: str) -> str:
@@ -1031,7 +1038,7 @@ class ConversationService:
             if d.name_choice_pending:  # waiting for [Change my name] / [Upload another ID]: show the choice again
                 return await self._ask(t)
             if not d.id_type:
-                return await self._ask(t, prefix="First, please choose which ID card you want to send.")
+                return await self._ask(t, prefix=M.id_text("id.choose_first"))
             kind, attempt = (IdentityKind.ID_BACK if d.id_front_doc else IdentityKind.ID_FRONT), d.id_attempts + 1
         else:
             kind, attempt = IdentityKind.SELFIE, d.selfie_attempts + 1
@@ -1117,9 +1124,9 @@ class ConversationService:
                 return False
             await self._ask(t)
             return True
-        if step == Step.COLLECT_ID_DOCUMENT and not d.id_type:
-            it = identity_flow.match_type_text(d.id_country, text)
-            if it:
+        if step == Step.COLLECT_ID_DOCUMENT and not d.id_front_doc and not d.name_choice_pending:
+            it = identity_flow.match_type_text(d.id_country, text)  # "passport", "omang": that ID instead
+            if it and it.code != d.id_type:
                 identity_flow.select_type(d, it)
                 await self._ask(t)
                 return True
@@ -1163,12 +1170,12 @@ class ConversationService:
         await self._name_compare(t, doc)
 
     async def _extract_name_with_hold(self, t: Turn, doc: IdentityDocument) -> NameCheckStatus:
-        if self.c.doc_extract.available and self.c.doc_extract.verify_doc_type(doc.id_document_type):
+        if self.c.doc_extract.available:
             await self._send_now(t, Reply(M.NAME_CHECK_HOLD))
         return await self.c.identity.extract_name(doc, self.c.doc_extract)
 
     async def _name_compare(self, t: Turn, doc: IdentityDocument) -> None:
-        """Compare the farmer's name with doc.extracted_name (no API call) and route on the result."""
+        """Compare the farmer's name with this turn's OCR result (no API call) and route on the result."""
         d = t.draft
         status = self.c.identity.compare_name(doc, d.full_name or (t.farmer.full_name if t.farmer else None))
         if status == NameCheckStatus.MATCHED:
@@ -1176,6 +1183,10 @@ class ConversationService:
             d.name_choice_pending = d.name_awaiting = False
             d.name_check_doc = None
             return await self._id_accepted(t, doc, M.ID_RECEIVED)
+        if status == NameCheckStatus.ERROR:  # nothing could be compared: flagged for Ops, never blocks
+            d.name_choice_pending = d.name_awaiting = False
+            d.name_check_doc = None
+            return await self._id_accepted(t, doc, M.NAME_NOT_READ)
         d.name_check_attempts += 1  # PARTIAL / MISMATCH
         doc.name_check_attempts = d.name_check_attempts
         d.name_awaiting = False
@@ -1209,7 +1220,10 @@ class ConversationService:
             return await self._send(t, Reply(M.NAME_INVALID))
         d.full_name, d.name_awaiting = name, False
         doc = await self.session.get(IdentityDocument, uuid.UUID(d.name_check_doc)) if d.name_check_doc else None
-        if doc is None or doc.extracted_name is None:  # nothing to compare against: carry on, operations review it
+        if doc is not None and getattr(doc, "ocr", None) is None:  # a later turn: read the stored ID again
+            await self.c.identity.extract_name(doc, self.c.doc_extract)
+        if doc is None or getattr(doc, "ocr", None) is None or doc.name_check_status != NameCheckStatus.PENDING.value:
+            # nothing to compare against (the check is off or failed): carry on, operations review it
             d.name_choice_pending, d.name_check_doc = False, None
             return await self._ask(t)
         await self._name_compare(t, doc)

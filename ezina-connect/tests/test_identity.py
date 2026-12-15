@@ -53,19 +53,21 @@ def pdf_of_image(size=(1200, 800)) -> bytes:
 
 
 # ------------------------------------------------------------------ the Kenyan National ID
-async def test_kenya_needs_no_id_type_choice_and_asks_for_the_front_only(env):
-    await to_id_step(env)
+async def test_the_photo_request_names_the_chosen_id_of_the_numbers_country(env):
+    await to_id_step(env)  # the test number is Botswanan (+267): "which ID?", then the Omang was chosen
     body = env.graph.texts()[-1]
-    assert "Kenyan National ID card" in body and "*front*" in body and "PDF" in body
+    assert body.startswith("Now, to verify you, please send a clear photo of the *front* of your National Identity "
+                           "Card (Omang).\n")
+    assert "PDF" in body and "Kenya" not in body and "also send" not in body
     assert env.graph.last_buttons() == [M.BTN_SKIP]  # optional: Skip only, no Back / Cancel
-    assert (await draft(env))["id_type"] == "KENYA_ID"
+    assert (await draft(env))["id_type"] == "OMANG"
 
 
 async def test_id_photo_accepted_and_stored_privately(env, settings):
     await to_id_step(env)
     await env.identity_image()
     (row,) = await identity_rows(env)
-    assert (row.kind, row.id_document_type, row.status, row.country) == ("ID_FRONT", "KENYA_ID", "ACCEPTED", "KE")
+    assert (row.kind, row.id_document_type, row.status, row.country) == ("ID_FRONT", "OMANG", "ACCEPTED", "BW")
     assert row.mime_type == "image/jpeg" and len(row.sha256) == 64 and row.quality_result["width"] == 800
     # separate private storage, not the crop-photo storage, and not a media row
     identity_root = Path(env.c.identity.storage.root)
@@ -471,10 +473,10 @@ def test_id_and_selfie_prompts_use_the_attach_wording():
     from app.schemas.conversation import Draft
     from app.workflows import identity_flow
 
-    d = Draft()
+    d = Draft(id_country="KE")
     identity_flow.ensure_single_type(d)
     front = M.id_prompt(d).body
-    assert "front* of your Kenyan National ID card: tap 📎 (Attach) → Camera or Gallery" in front
+    assert "front* of your National ID card (including the Maisha card).\nTap 📎 (Attach) → Camera or Gallery" in front
     assert "all 4 corners showing" in front
     selfie = M.selfie_prompt(Draft(selfie_challenge=3)).body
     # a selfie must be live: Camera only (a gallery image or file is refused), still the front camera

@@ -48,7 +48,7 @@ Consent (version + time stored) → full name → farmer type (Individual, Group
 description) → address (one typed answer, e.g. _Kiamba Village, Njoro, Nakuru_, or a location pin) →
 *organization only*: name, legal structure (filtered by type),
 registration number (optional), members, your role, certificate photo/PDF (optional, checked by Ops by hand) →
-Kenyan National ID photo/PDF (optional; name check) → selfie with a finger challenge (optional; face check) →
+ID photo/PDF of the farmer's own country (optional; name check) → selfie with a finger challenge (optional; face check) →
 review [Submit] [Edit] [Cancel] → `pending_review`. Language `en` is set and the country comes from the phone number
 (+254 → KE, +91 → IN); neither is asked. A too-small ID photo is refused once with a tip, then accepted; an ID whose
 name can't be read is recorded as name check `ERROR` for Ops and never blocks the farmer.
@@ -122,7 +122,7 @@ ezina-connect/app/
               farmer_service media_service storage_service rate_limiter ops_notifier container
   services/   + crop_service review_notifier identity_service doc_extract_service face_verify_service
   workflows/  routing farmer_flow crop_flow identity_flow crop_catalog validators units reply_guard messages
-  config/     id_documents.yaml crops.yaml
+  config/     crops.yaml   (ID documents per country: ezina_domain/config/countries.yaml)
   models/ schemas/ prompts/farmer_assistant.txt
 ezina-connect/tests/   pytest (+ fixtures/ sample Meta payloads)
 ezina_domain/     shared SQLAlchemy models, enums, storage, file types, review field groups (both apps import it)

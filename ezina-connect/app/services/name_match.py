@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 
 from rapidfuzz import fuzz
+from rapidfuzz.distance import Levenshtein
 
 from app.enums import NameCheckStatus
 
@@ -66,3 +68,75 @@ def compare(given: str | None, on_id: str | None, *, threshold: float = 90, part
     if s >= partial:
         return NameCheckStatus.PARTIAL, s
     return NameCheckStatus.MISMATCH, s
+
+
+# ---------------------------------------------------------------------- Layer 1: tokens over all the OCR text
+# Works on any card layout and any country: the farmer's name tokens are looked up among every word the OCR read, in
+# any order, allowing one OCR error in tokens of 5+ letters ("WANJLRU" for "WANJIRU").
+FUZZY_MIN_LEN = 5
+MAX_EDITS = 1
+
+
+def words(text: str | None) -> list[str]:
+    """Uppercase, no accents, no punctuation, single words."""
+    text = unicodedata.normalize("NFKD", text or "")
+    text = "".join(c for c in text if not unicodedata.combining(c)).upper()
+    return re.sub(r"[^A-Z0-9\s]", " ", text).split()
+
+
+def name_tokens(name: str | None) -> list[str]:
+    """The farmer's name as tokens to look for: no titles (MR, MRS, DR...), no initials, no repeats."""
+    out: list[str] = []
+    for w in words(name):
+        if len(w) > 1 and w.lower() not in TITLES and not w.isdigit() and w not in out:
+            out.append(w)
+    return out
+
+
+def _found(token: str, ocr: set[str]) -> bool:
+    if token in ocr:
+        return True
+    if len(token) < FUZZY_MIN_LEN:
+        return False
+    return any(abs(len(w) - len(token)) <= MAX_EDITS and Levenshtein.distance(token, w, score_cutoff=MAX_EDITS) <= MAX_EDITS
+               for w in ocr)
+
+
+@dataclass(frozen=True)
+class TokenMatch:
+    status: NameCheckStatus
+    score: float  # 0-100: tokens found / tokens of the farmer's name
+    found: tuple[str, ...] = ()
+    total: int = 0
+
+
+def token_match(given: str | None, ocr_words: list[str] | None) -> TokenMatch:
+    """MATCHED: every token found (or at least 2 when the name has 3 or more); PARTIAL: at least one; MISMATCH: none,
+    though the OCR text was readable; ERROR: no OCR text (or no name to look for)."""
+    tokens = name_tokens(given)
+    ocr = {w for w in (ocr_words or []) if len(w) > 1}
+    if not ocr or not tokens:
+        return TokenMatch(NameCheckStatus.ERROR, 0.0, (), len(tokens))
+    hit = tuple(t for t in tokens if _found(t, ocr))
+    score = round(100.0 * len(hit) / len(tokens), 2)
+    if len(hit) == len(tokens) or (len(tokens) >= 3 and len(hit) >= 2):
+        status = NameCheckStatus.MATCHED
+    elif hit:
+        status = NameCheckStatus.PARTIAL
+    else:
+        status = NameCheckStatus.MISMATCH
+    return TokenMatch(status, score, hit, len(tokens))
+
+
+_RANK = {NameCheckStatus.MATCHED: 3, NameCheckStatus.PARTIAL: 2, NameCheckStatus.MISMATCH: 1}
+
+
+def best(*statuses: NameCheckStatus | None) -> NameCheckStatus | None:
+    """The strongest of the layers' results (MATCHED > PARTIAL > MISMATCH); None if none compared."""
+    ranked = [s for s in statuses if s in _RANK]
+    return max(ranked, key=_RANK.__getitem__) if ranked else None
+
+
+def mask_name(name: str | None) -> str:
+    """For logs only: "MARY KAMAU" -> "M*** K****"."""
+    return " ".join(w[0] + "*" * (len(w) - 1) for w in words(name)) or "-"

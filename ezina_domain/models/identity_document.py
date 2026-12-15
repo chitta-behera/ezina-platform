@@ -67,6 +67,9 @@ class IdentityDocument(UUIDPk, TimestampMixin, Base):
     name_check_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     name_extract_method: Mapped[str | None] = mapped_column(Text)  # how the name was read: mrz | label | layout | llm
     name_extract_confidence: Mapped[float | None] = mapped_column(Numeric(5, 4))  # 0-1, from ezina_id_verify
+    # How the result was reached, for Ops: which layer decided, the farmer's name tokens found in the OCR text, the
+    # scores of both layers and the OCR line count (never OCR text or an ID number)
+    name_match_detail: Mapped[dict | None] = mapped_column(JSONType)
 
     # Face check (SELFIE rows only; NULL on other kinds): the selfie compared with the ID front's photo. Advisory.
     # Only the fields below are kept from the ezina_id_verify result; the scores are for the operations team, never the

@@ -458,20 +458,27 @@ async def test_the_new_id_goes_through_the_name_check_before_the_face_check(env,
 
     name_calls: list[tuple[str, bytes]] = []
 
-    async def fake_extract_name(doc_type: str, image: bytes) -> NameResult:
+    from ezina_id_verify.name.ocr import OcrLine
+
+    class Ocr:  # DetectText: a card with the farmer's name
+        async def read_lines(self, image):
+            return [OcrLine(text=t, confidence=99.0, top=i / 10, left=0.1) for i, t in
+                    enumerate(["REPUBLIC OF BOTSWANA", "NATIONAL IDENTITY CARD", "JOHN KAMAU", "SIGNATURE"])]
+
+    async def fake_extract_name(doc_type: str, image: bytes, *, ocr=None) -> NameResult:
         name_calls.append((doc_type, image))
         return NameResult(doc_type=doc_type, found=True, full_name="John Kamau", method="label", confidence=0.85, warnings=[])
 
     monkeypatch.setattr(doc_extract_service, "extract_name", fake_extract_name)
     s = env.c.settings
     s.doc_extract_enabled = True
-    env.c.doc_extract = DocExtractService(s)
-    await with_selfie(env)  # the ID is name-checked (kenya_id); the face check mismatches
-    assert [c[0] for c in name_calls] == ["kenya_id"] and env.graph.last_buttons() == ["selfie_new", "id_reupload"]
+    env.c.doc_extract = DocExtractService(s, ocr=Ocr())
+    await with_selfie(env)  # the ID (the test number is Botswanan: the Omang) is name-checked; the face check mismatches
+    assert [c[0] for c in name_calls] == ["botswana_omang"] and env.graph.last_buttons() == ["selfie_new", "id_reupload"]
     await env.button("id_reupload", "Upload another ID")
     face.verdict(verified=True)
     await env.identity_image()
-    assert [c[0] for c in name_calls] == ["kenya_id", "kenya_id"]  # the new ID is name-checked first
+    assert [c[0] for c in name_calls] == ["botswana_omang", "botswana_omang"]  # the new ID is name-checked first
     assert len(face.requests) == 2 and await env.step() == "REVIEW"
     (selfie,) = await rows(env, "SELFIE")
     assert selfie.face_check_status == "MATCHED"

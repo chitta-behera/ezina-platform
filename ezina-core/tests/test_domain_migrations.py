@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent  # ezina-core/
-HEAD = "core_0006"
+HEAD = "core_0007"
 
 
 def _alembic(db: Path, *args: str) -> subprocess.CompletedProcess:
@@ -357,3 +357,15 @@ def test_core_0006_adds_zambia_first_with_its_provinces_and_districts_and_revers
         assert "ZM" not in {r[0] for r in c.execute("select code from countries")}
     assert "sort_order" not in _cols(db, "countries")
     _ok(db, "upgrade", "head")
+
+
+# ------------------------------------------------------------------ core_0007: the ID name check's detail
+def test_core_0007_adds_name_match_detail_and_reverses(tmp_path):
+    db = tmp_path / "nm.db"
+    _ok(db, "upgrade", "head")  # core_0001 builds from the models, so the column may already be there: no error
+    assert "name_match_detail" in _cols(db, "identity_documents")
+    _ok(db, "downgrade", "core_0006")
+    assert "name_match_detail" not in _cols(db, "identity_documents")
+    _ok(db, "upgrade", "head")  # added by core_0007 on a database that lacks it
+    _ok(db, "upgrade", "head")  # safe to re-run
+    assert "name_match_detail" in _cols(db, "identity_documents")

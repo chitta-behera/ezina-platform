@@ -27,10 +27,11 @@ def test_plus_260_is_zambia_and_drafts_get_its_settings():
     stamp_country(d, ZM)
     stamp_country(c, ZM)
     assert (d.country, d.id_country, c.country) == ("ZM", "ZM", "ZM")
-    for wa_id, expected in ((KE, "KE"), ("26771234567", "KE"), ("15551234567", "KE")):  # others: as before
+    # wording: the farmer fallback (KE) for countries without farmer settings; the ID: always the number's own country
+    for wa_id, wording, ids in ((KE, "KE", "KE"), ("26771234567", "KE", "BW"), ("15551234567", "KE", "US")):
         d = Draft()
         stamp_country(d, wa_id)
-        assert (d.country, d.id_country) == (expected, "KE")
+        assert (d.country, d.id_country) == (wording, ids)
 
 
 def test_zambian_texts_and_options():
@@ -80,10 +81,10 @@ async def test_a_zambian_farmer_registers_with_zambian_examples_and_options(env)
     await env.text("120", wa_id=ZM)
     await env.text("Chairperson", wa_id=ZM)
     await env.button("nav_skip", "Skip", wa_id=ZM)  # certificate
-    assert "which ID card can you share" in last_text(env)
+    assert last_text(env) == M.id_text("id.choose")
     assert env.graph.last_buttons()[:3] == ["idtype_ZAMBIA_NRC", "idtype_PASSPORT", "idtype_DRIVING_LICENCE"]
     await env.list_reply("idtype_ZAMBIA_NRC", "NRC", wa_id=ZM)
-    assert "front* of your NRC (National Registration Card)" in last_text(env)
+    assert "front* of your National Registration Card (NRC)." in last_text(env)
     f = await env.farmer("+260971234567")
     assert f.country == "ZM"
 

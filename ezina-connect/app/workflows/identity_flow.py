@@ -9,103 +9,42 @@ import re
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
-from pathlib import Path
-
-import yaml
+import logging
 
 from ezina_domain import countries
 from app.enums import IdentityStatus, Step
 from app.schemas.conversation import Draft
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "id_documents.yaml"
+log = logging.getLogger("ezina.identity")
 IDENTITY_STAGES = (Step.COLLECT_ID_DOCUMENT, Step.COLLECT_SELFIE)
 CHALLENGE_RANGE = (1, 5)
 
 
-@dataclass(frozen=True)
-class IdType:
-    code: str
-    names: dict[str, str]
-    back: bool
-    mask: bool
-
-    def name(self, lang: str | None = None) -> str:
-        return self.names.get((lang or "en").lower()) or self.names["en"]
-
-
-class ConfigError(ValueError):
-    """config/id_documents.yaml is malformed."""
-
-
-@dataclass(frozen=True)
-class ExtractSpec:
-    verify_doc_type: str  # the doc_type ezina_id_verify.extract_name() expects for this ID type
-
-
-def _bad(msg: str) -> ConfigError:
-    return ConfigError(f"id_documents.yaml: {msg}")
-
-
-def _parse(raw: object) -> tuple[dict[str, list[IdType]], dict[str, ExtractSpec]]:
-    if not isinstance(raw, dict) or not isinstance(raw.get("countries"), dict):
-        raise _bad("a top-level 'countries' mapping is required")
-    types: dict[str, list[IdType]] = {}
-    for country, spec in raw["countries"].items():
-        entries = spec.get("types") if isinstance(spec, dict) else None
-        if not isinstance(entries, list):
-            raise _bad(f"country {country}: 'types' must be a list")
-        out = []
-        for t in entries:
-            if not isinstance(t, dict) or not isinstance(t.get("code"), str) or not t["code"]:
-                raise _bad(f"country {country}: every type needs a 'code'")
-            names = t.get("names")
-            if not isinstance(names, dict) or not isinstance(names.get("en"), str) or not names["en"]:
-                raise _bad(f"{country}/{t['code']}: 'names' needs an 'en' entry")
-            out.append(IdType(t["code"], dict(names), bool(t.get("back", False)), bool(t.get("mask", False))))
-        types[str(country).upper()] = out
-    known = {t.code for ts in types.values() for t in ts}
-    extraction: dict[str, ExtractSpec] = {}
-    block = raw.get("extraction") or {}
-    if not isinstance(block, dict):
-        raise _bad("'extraction' must be a mapping of ID type code -> {verify_doc_type}")
-    for code, spec in block.items():
-        if code not in known:
-            raise _bad(f"extraction: '{code}' is not an ID type listed under countries")
-        verify = spec.get("verify_doc_type") if isinstance(spec, dict) else None
-        if not isinstance(verify, str) or not verify.strip():
-            raise _bad(f"extraction.{code}: 'verify_doc_type' must be a non-empty string")
-        extraction[code] = ExtractSpec(verify.strip())
-    return types, extraction
-
-
-@lru_cache
-def _load() -> tuple[dict[str, list[IdType]], dict[str, ExtractSpec]]:
-    try:
-        raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    except yaml.YAMLError as e:
-        raise _bad(f"not valid YAML ({e})") from e
-    return _parse(raw)
-
-
-def validate_config() -> None:
-    """Called at startup: raises ConfigError with a clear message when id_documents.yaml is malformed."""
-    _load()
-
-
-def extraction_for(code: str | None) -> ExtractSpec | None:
-    """The name-check configuration of an ID type, or None (not configured: the name check is SKIPPED)."""
-    return _load()[1].get(code or "")
+IdType = countries.IdDocument  # an ID a country accepts: code, name, short, verify_doc_type, back, mask, name_labels
+_warned: set[str] = set()
 
 
 def id_types(country: str | None) -> list[IdType]:
-    """The ID types of a country; no country (a draft not yet tied to a number): the fallback country's."""
-    code = (country or countries.farmer_profile(None).id_country).upper()
-    return list(_load()[0].get(code, []))
+    """The farmer IDs of the farmer's country (countries.yaml `id_documents`, in the listed order). A country without
+    them (an unknown calling code, or none set up yet): one generic choice, and a warning in the log (once)."""
+    docs = countries.id_documents(country)
+    if docs:
+        return list(docs)
+    key = (country or "").upper() or "unknown"
+    if key not in _warned:
+        _warned.add(key)
+        log.warning("no ID documents configured for this country: the generic photo ID is asked for",
+                    extra={"country": key})
+    return [countries.generic_id_document()]
 
 
 def find_type(country: str | None, code: str | None) -> IdType | None:
     return next((t for t in id_types(country) if t.code == code), None)
+
+
+def extraction_for(country: str | None, code: str | None) -> IdType | None:
+    """The ID type with its name-check settings, or None (an unknown code)."""
+    return find_type(country, code)
 
 
 def _squash(text: str) -> str:
@@ -118,17 +57,17 @@ def match_type_text(country: str | None, text: str) -> IdType | None:
     if not low:
         return None
     for t in id_types(country):
-        for n in t.names.values():
-            n = _squash(n)
-            if low in (n, t.code.lower().replace("_", " "), n.split(" ")[0]):
-                return t
+        names = {_squash(t.name), _squash(t.short), t.code.lower().replace("_", " ")}
+        words = {n.split(" ")[0] for n in names if n} | {w.strip("()") for n in names for w in n.split() if len(w) >= 3}
+        if low in names or low in words:
+            return t
     return None
 
 
 # ------------------------------------------------------------------ stage logic
 def id_applicable(draft: Draft) -> bool:
-    """False when Ezina has no ID types for the farmer's country: operations follow up instead (NEEDS_HELP)."""
-    return not draft.id_country or bool(id_types(draft.id_country))
+    """Always True now: a country without its own ID list gets the generic photo ID (kept for the callers)."""
+    return bool(id_types(draft.id_country))
 
 
 def id_resolved(draft: Draft) -> bool:
@@ -181,7 +120,8 @@ def select_type(draft: Draft, id_type: IdType) -> None:
 
 
 def ensure_single_type(draft: Draft) -> None:
-    """When the country accepts exactly one ID type (Kenya: the National ID), choose it without asking."""
+    """A country with exactly one ID (Kenya; a country without a list: the generic photo ID): chosen without asking.
+    Several IDs: the farmer chooses one first (the list), then is asked for that ID's photo."""
     types = id_types(draft.id_country)
     if not draft.id_type and len(types) == 1:
         draft.id_type, draft.id_back_required = types[0].code, types[0].back

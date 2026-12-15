@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-09
+Last updated: 2026-12-15
 
 ## Phases
 
@@ -23,6 +23,21 @@ Last updated: 2026-12-09
 
 ## What is working
 
+- **2026-12-15: ID step per country + layout-free ID name check.** Bug 1 (every non-Zambian farmer was asked for the
+  "Kenyan National ID card"): the ID country came from the farmer *wording* fallback (KE) for +91, +267 and unknown
+  numbers. Bug 2 (Indian name check broke): the same fallback sent Aadhaar photos to the `kenya_id` reader, which has
+  no Aadhaar layout (the Aadhaar sample: found with `aadhaar`, not with `kenya_id`); broken since the farmer/crop split
+  (0188c3a pinned `id_country = "KE"`), kept by the Zambia change. Fix: the ID country is the number's own country;
+  the accepted IDs per country live in `ezina_domain/config/countries.yaml` (`id_documents`, plus a generic photo ID
+  for countries without a list; `app/config/id_documents.yaml` removed); a country with several IDs asks "which ID will
+  you send?" first, then for that ID's photo only, with only its tips (Aadhaar masking only for the Aadhaar); Kenya
+  (one ID) goes straight to the photo (`messages.ID_TEXTS`). Name check: one DetectText call; Layer 1 matches the farmer's
+  name tokens over all the OCR text (any order, 1 OCR error for 5+ letters); Layer 2 reads the printed name with the
+  country's `name_labels`, then the package reader; new `identity_documents.name_match_detail` (migration
+  `core_0007`, shown in the Ops farmer API); one masked log line per upload; a name change re-reads the stored ID.
+  ezina-connect now hands `ezina_id_verify` the repo-root `.env` too (it only read `.env` in the working directory).
+  Drafts saved with the Kenyan ID for another country are corrected while no ID photo is accepted. Tests: connect
+  429 (43 new in `test_id_countries.py`), core 257.
 - **2026-12-10: Matching and price intelligence.** ezina-core 211 tests (55 new: rules and score tiers, flags, weights
   from settings, place resolution, eligibility on both sides incl. buyer suspended / deactivated, idempotent re-runs,
   invalidation and revival, edits sending approved matches back to review, threshold, Ops queue filters / detail /
@@ -407,6 +422,11 @@ Last updated: 2026-12-09
 
 ## Pending tasks
 
+- ID name check go-live: `cd ezina-core && alembic upgrade head` (core_0007) on RDS, deploy ezina-connect + ezina_domain
+  to EC2, then upload one test ID per country and read the `id name check` log line (`journalctl` / the app log):
+  `error` names any AWS problem (AccessDeniedException = the instance role lacks rekognition:DetectText,
+  NoCredentialsError = no role attached, storage_* = S3 read failed). Confirm the `name_labels` in countries.yaml
+  against real ZM NRC, KE (old + Maisha) and BW Omang cards; the ZM labels are unconfirmed starting values.
 - Matching + prices go-live: run `cd ezina-core && alembic upgrade head` on Supabase (`core_0004` seeds 402 areas and
   resolves existing request locations; `core_0005`); review the area list (`ezina-core/app/geo/data/admin_areas.csv`:
   sub-counties have no own centroid, the county's is used); set the same random `CORE_INTERNAL_TOKEN` for ezina-core

@@ -14,7 +14,7 @@ Ezina is a buyer-led agricultural sourcing and farmer verification platform. Its
 Farmers must be able to interact with Ezina entirely through WhatsApp. 
 
 Ezina will:
-- Register farmers through WhatsApp (Farmer Registration): consent, name, farmer type, the farmer's address (typed, or a location pin), organization details for groups, cooperatives and commercial farms, and optionally a photo or PDF of an ID (Zambia: NRC, passport or driving licence; Kenya and others: the Kenyan National ID) and a selfie.
+- Register farmers through WhatsApp (Farmer Registration): consent, name, farmer type, the farmer's address (typed, or a location pin), organization details for groups, cooperatives and commercial farms, and optionally a photo or PDF of an ID of the farmer's own country (Zambia: NRC, passport or driving licence; Kenya: National ID; Botswana: Omang, passport or driving licence; India: Aadhaar and others; any other country: a government-issued photo ID) and a selfie.
 - Let the Ezina operations team (Ops) review every farmer: approve, reject, or ask for more information.
 - Let approved farmers register their crops (Crop Registration): crop, field location pin (optional), area, variety, planting and harvest months, expected quantity, quantity for sale and two photos. Ops review every crop too.
 - Let approved farmers view, edit and delete their crops ("My crops").
@@ -129,7 +129,7 @@ Farmer Registration steps (app/workflows/farmer_flow.py):
 3. FARMER_TYPE – Individual farmer, Farmer group, Cooperative / FPO, Commercial farm, Other. Other asks FARMER_TYPE_OTHER (a short description).
 4. ADDRESS – one question, worded per country: Zambia "What is your address? Please type your village/town, area and district. For example: Chongwe, Lusaka Province"; Kenya (and the fallback) "… area and county. For example: Kiamba Village, Njoro, Nakuru". Typed text (trimmed, at least 5 characters) → farmers.address_text; or a WhatsApp location pin → address_lat / address_lng, plus its name/address as address_text when WhatsApp sends them. This is where the farmer lives, never "where do you farm"; the farm location belongs to Crop Registration only.
 5. Organization (not for individual farmers): ORG_NAME; LEGAL_STRUCTURE (list filtered by farmer type); REG_NUMBER (optional; a number of 8+ digits is removed at ingest like an ID number, so the farmer is asked to Skip); MEMBER_COUNT (whole number ≥ 1); APPLICANT_ROLE; ORG_CERTIFICATE (optional photo or PDF, stored in `media` for a manual Ops check).
-6. COLLECT_ID_DOCUMENT – optional; Zambia: the farmer chooses NRC, passport or driving licence; Kenya and numbers from countries without settings: the Kenyan National ID card (photo or PDF), front only. NRC numbers typed in messages are hidden like other ID numbers. Never ask for or repeat an ID number.
+6. COLLECT_ID_DOCUMENT – optional; the country of the phone number decides: a country with several IDs asks first "Now, to verify you, which ID will you send?" (a list of its IDs + I don't have any + Skip), then asks for the photo of the chosen ID only, by name, with only that ID's tips (the Aadhaar: cover the first 8 digits); a country with one ID (Kenya) goes straight to its photo; a country without a list gets "a government-issued photo ID, such as your national ID card or passport" (and a log warning). Photo or PDF, front only. NRC numbers typed in messages are hidden like other ID numbers. Never ask for or repeat an ID number.
 7. COLLECT_SELFIE – optional; a live selfie with a finger-count challenge.
 8. REVIEW – summary with [Submit] [Edit] [Cancel]. Edit shows a list of field groups (name, farmer_type, address, organization, id_document, selfie); the chosen group is asked again, then back to the review; Back during an edit keeps the earlier answer.
 9. Submit writes the answers to the farmer (and farmer_organizations), sets status pending_review and submitted_at, records the identity statuses and the verification summary, and confirms on WhatsApp.
@@ -139,12 +139,12 @@ Cancel during registration deletes the farmer record and everything uploaded (id
 Farmer statuses: in_progress → pending_review → approved | rejected | needs_info; needs_info and rejected go back to pending_review on resubmission.
 
 Identity document and selfie handling (reused from the earlier flow):
-- ID types per country are configured in app/config/id_documents.yaml. Kenya has one type (KENYA_ID), so it is selected automatically and no list is shown.
+- ID types per country are configured in ezina_domain/config/countries.yaml (`id_documents`: code, display name, short list name, ezina_id_verify reader, optional name labels; listed in this order). A country with one type (Kenya: KENYA_ID) has it selected automatically and no list is shown. Upload another ID, and editing the ID at the review, ask "which ID?" again.
 - Python checks every identity image: the type read from the bytes, size, minimum resolution, and the SHA-256 hash must not match an earlier image from any farmer. Up to IDENTITY_MAX_ATTEMPTS per image, each failure with one tip; then NEEDS_HELP and the flow moves on. The full-size file is downloaded by its WhatsApp media id. Every ID upload logs width, height, bytes, the detected and the reported type.
 - Minimum resolution: shorter side ≥ IDENTITY_MIN_IMAGE_PX (default 500). A smaller image is refused once with the tip "Please take the photo in good light, with the whole card filling the screen. You can also send it as a Document for better quality."; the second too-small image is accepted (quality_result.low_resolution) and the flow continues.
 - An ID sent as a PDF is stored as a PNG of its first page, rendered so the shorter side is at least 1200 px (a card-sized page at the old fixed scale was ~485 × 306 px). A WebP is stored as PNG (ezina_id_verify reads JPEG and PNG). An unreadable PDF is refused.
 - Selfie: a random challenge (1–5 fingers), valid for SELFIE_CHALLENGE_TTL_MINUTES; a late selfie gets a new challenge.
-- ID name check (advisory, ezina_id_verify.extract_name, doc_type kenya_id): the name read from the ID is compared with the name given. If no name can be read, the check is recorded as ERROR for the Ops review and the flow continues (the farmer is not asked for another photo). On a mismatch the farmer chooses [Change my name] / [Upload another ID]; after NAME_CHECK_MAX_ATTEMPTS the ID is left for Ops (NEEDS_HELP). The farmer is told only about problems, never about a match.
+- ID name check (advisory, any layout): one Rekognition DetectText call on the stored ID front. Layer 1 (always): the farmer's name tokens (no titles or initials) are looked up among all the OCR words, in any order, allowing one OCR error in tokens of 5+ letters: MATCHED when all are found (or at least 2 of 3+), PARTIAL when at least one, MISMATCH when none, ERROR when the OCR failed or read (almost) nothing. Layer 2 (when it can): the printed name, read with the country's `name_labels`, then the ezina_id_verify reader (Aadhaar layout, passport MRZ…), compared too; the stronger result counts, and not finding a label never fails anything. Stored: status, score, extracted_name, and name_match_detail (which layer decided, the tokens found, both scores, the OCR line count; never OCR text). One log line per upload: country, doc type, image bytes and size, OCR lines, masked name, status, score, error. A changed name re-reads the stored ID. On ERROR the flow continues (the farmer is not asked for another photo). On a mismatch the farmer chooses [Change my name] / [Upload another ID]; after NAME_CHECK_MAX_ATTEMPTS the ID is left for Ops (NEEDS_HELP). The farmer is told only about problems, never about a match.
 - Selfie face check (advisory, ezina_id_verify.match_face): the selfie is compared with the accepted ID front. On a mismatch: [Take a new selfie] / [Upload another ID]; after FACE_VERIFY_MAX_ATTEMPTS the photos are left for Ops. With no ID yet the selfie is PENDING_ID, and the check runs when the ID arrives.
 - All wording is templated (English). Scores, thresholds and the name read from the ID never reach the farmer, logs or Claude.
 - Skip sets the item to DEFERRED. At submit the farmer's id_document_status / selfie_status are RECEIVED, DEFERRED or NEEDS_HELP, and the verification summary on the farmer (name_match_status/score, id_extracted_name, face_match_status/score, provider ref, checked at) is copied from the accepted documents.
@@ -283,7 +283,9 @@ Ezina: What type of farmer are you?  (list: Individual farmer, Farmer group, Coo
 Farmer: [Individual farmer]
 Ezina: What is your address? Please type your village/town, area and county. For example: _Kiamba Village, Njoro, Nakuru_
 Farmer: Kiamba Village, Njoro, Nakuru   (or a location pin)
-Ezina: Now, to verify you, please send a clear photo of the *front* of your Kenyan National ID card … This step is optional: you can tap Skip.  [Skip]
+Ezina: Now, to verify you, which ID will you send? It is kept private and used only for verification.  [Choose ID: NRC / Passport / Driver's licence / I don't have any / Skip]
+Farmer: (chooses NRC)
+Ezina: Now, to verify you, please send a clear photo of the *front* of your National Registration Card (NRC). … This step is optional: you can tap Skip.  [Skip]
 Farmer: [photo]   (or [Skip])
 Ezina: Thank you, your ID has been received ✅. Please send a *new selfie* … holding up *3 fingers* …  [Skip]
 Farmer: [selfie]
@@ -340,7 +342,7 @@ ezina-platform/
              (+ history), review_action.py, review_notification.py, media.py, session.py, identity_document.py, message.py)
             schemas/        whatsapp.py, conversation.py (Draft, CropDraft, Reply), ai_response.py
             prompts/        farmer_assistant.txt
-            config/         id_documents.yaml, crops.yaml
+            config/         crops.yaml
         tests/
     ezina_domain/   shared models, enums, storage, file types, review field groups, buyer_visible_crops
     ezina-core/     accounts, buyers, the Ops review API, buying requests, migrations/ (the whole schema)
@@ -420,7 +422,7 @@ Unit and integration tests (pytest, pytest-asyncio; Anthropic and Meta mocked; e
 9. Ops review and notifications: farmer and crop decisions, review_actions rows, template fallback outside the window with the quick-reply payload, the crop needs_info quick reply opening the crop for editing, opted-out farmers not notified.
 10. Buyer visibility through the one shared query.
 11. Claude client: forced tool, retry once on invalid output, fallback; menu free text routed by intent and guarded.
-12. Identity (tests/test_identity.py, test_name_check.py, test_face_check.py): Kenyan ID (photo or PDF), quality checks, attempts and NEEDS_HELP, typed ID numbers redacted, reused images refused, selfie challenge, name check and face check choices and limits, nothing identity-related in logs, messages or Claude prompts, data deletion.
+12. Identity (tests/test_identity.py, test_name_check.py, test_face_check.py): the ID of each country (tests/test_id_countries.py: messages for +260/+254/+267/+91 and unknown codes, name matching on ZM/KE/BW/IN card text, Aadhaar regression, Rekognition/S3 stubbed end to end), quality checks, attempts and NEEDS_HELP, typed ID numbers redacted, reused images refused, selfie challenge, name check and face check choices and limits, nothing identity-related in logs, messages or Claude prompts, data deletion.
 13. Migrations (ezina-core/tests/test_domain_migrations.py): a fresh database reaches the new schema and reverses; an existing database's ezina-connect history is adopted; 0007 refuses to run, changing nothing, when the old tables have rows; 0008 refuses while a farmer has a county / sub-county / village.
 14. Uploads (tests/test_uploads_preview.py): a .jpg sent as a photo and as a Document, a .JPG reported as application/octet-stream, PNG, PDF; stored type from the bytes; (in ezina-core) signed links (valid, tampered, expired, wrong kind); inline Content-Type for images and PDFs, attachment otherwise. ID size: a ~1600 px WhatsApp-compressed photo and the 1012×638 test card pass; a card-sized PDF renders ≥ 1200 px.
 

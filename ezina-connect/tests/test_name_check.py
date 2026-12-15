@@ -12,7 +12,7 @@ import logging
 import uuid
 
 import pytest
-from ezina_id_verify import NameResult, RekognitionServiceError, UnsupportedDocType, UnsupportedFile
+from ezina_id_verify import NameResult, RekognitionServiceError, UnsupportedDocType, UnsupportedFile  # noqa: F401
 
 from app.config import Settings
 from app.enums import NameCheckStatus
@@ -20,13 +20,15 @@ from app.models import IdentityDocument
 from app.services import doc_extract_service
 from app.services.doc_extract_service import DocExtractService
 from app.workflows import identity_flow
+from ezina_domain import countries
+from ezina_id_verify.name.ocr import OcrLine
 from app.workflows import messages as M
 from tests.conftest import make_image
 
 ID_NAME = "Mokoena Thabo Zuma"  # a distinctive name "printed on the ID": must never leak
 
 
-# ------------------------------------------------------------------ the mocked ezina_id_verify.extract_name
+# ------------------------------------------------------------------ the mocked OCR and ezina_id_verify.extract_name
 def found(doc_type: str, name: str, **over) -> NameResult:
     """A NameResult with only full_name set (given_names / surname stay None, as for most documents)."""
     base = dict(doc_type=doc_type, found=True, full_name=name, method="label", confidence=0.85, warnings=[])
@@ -37,17 +39,34 @@ def not_found(doc_type: str) -> NameResult:
     return NameResult(doc_type=doc_type, found=False, confidence=0.0, warnings=["name_not_found"])
 
 
+def lines(*texts: str) -> list[OcrLine]:
+    return [OcrLine(text=t, confidence=99.0, top=0.1 + i * 0.08, left=0.1, height=0.05) for i, t in enumerate(texts)]
+
+
 class ExtractMock:
-    """Stands in for ezina_id_verify.extract_name: records the calls, answers from a script, never touches AWS."""
+    """Stands in for AWS: the OCR (DetectText) and ezina_id_verify.extract_name (the printed-name reader).
+
+    The OCR answers a card with no field labels carrying the current name (or `ocr_text` when set); an Exception at the
+    head of `script` is raised by the OCR. The reader answers from `script`, else the current name."""
 
     def __init__(self):
-        self.requests: list[tuple[str, bytes]] = []  # (doc_type, id_image) per call
+        self.requests: list[tuple[str, bytes]] = []  # (doc_type, id_image) per printed-name reader call
+        self.ocr_calls: list[bytes] = []  # one per AWS DetectText call
         self.script: list = []  # NameResult | Exception | callable(doc_type) -> NameResult, popped first
         self.default: NameResult | None = None  # None: the name below, with the doc_type that was asked for
+        self.ocr_text: list[str] | None = None
         self.delay = 0.0
         self._name = ID_NAME
 
-    async def __call__(self, doc_type: str, image: bytes) -> NameResult:
+    async def read_lines(self, image: bytes) -> list[OcrLine]:
+        self.ocr_calls.append(image)
+        if self.script and isinstance(self.script[0], Exception):
+            raise self.script.pop(0)
+        if self.ocr_text is not None:
+            return lines(*self.ocr_text)
+        return lines("REPUBLIC OF EXAMPLE", "IDENTITY CARD", self._name.upper(), "01 01 1980 M", "SIGNATURE")
+
+    async def __call__(self, doc_type: str, image: bytes, *, ocr=None) -> NameResult:
         self.requests.append((doc_type, image))
         if self.delay:
             await asyncio.sleep(self.delay)
@@ -65,26 +84,26 @@ def make_service(monkeypatch):
     def factory(**overrides) -> tuple[DocExtractService, ExtractMock]:
         mock = ExtractMock()
         monkeypatch.setattr(doc_extract_service, "extract_name", mock)
-        return DocExtractService(Settings(**{"_env_file": None, "doc_extract_enabled": True, **overrides})), mock
+        settings = Settings(**{"_env_file": None, "doc_extract_enabled": True, **overrides})
+        return DocExtractService(settings, ocr=mock), mock
 
     return factory
 
 
 @pytest.fixture
 def api(env, monkeypatch):
-    """The running app with the name check switched on and extract_name mocked."""
+    """The running app with the name check switched on and AWS mocked."""
     mock = ExtractMock()
     monkeypatch.setattr(doc_extract_service, "extract_name", mock)
     s = env.c.settings
     s.doc_extract_enabled = True
-    env.c.doc_extract = DocExtractService(s)
+    env.c.doc_extract = DocExtractService(s, ocr=mock)
     return mock
 
 
 async def to_passport(env, *, send_photo: bool = True):
-    """Registration up to the ID step (Kenya: the National ID, chosen automatically; the farmer is "John Kamau").
-
-    The name keeps its old meaning in these tests: "the ID front is sent"."""
+    """Registration up to the ID step (the test number is Botswanan: the Omang, the main ID, is asked for first; the
+    farmer is "John Kamau"). The name keeps its old meaning in these tests: "the ID front is sent"."""
     await env.register_until("address")
     if send_photo:
         await env.identity_image()
@@ -103,150 +122,123 @@ async def front(env) -> IdentityDocument:
     return rows[-1]
 
 
-# ------------------------------------------------------------------ 1. the service calls ezina_id_verify
-@pytest.mark.parametrize("code,doc_type", [
-    ("PASSPORT", "passport"), ("AADHAAR_MASKED", "aadhaar"), ("PAN", "pan"), ("VOTER_ID", "voter_id"),
-    ("DRIVING_LICENCE", "driving_licence"), ("OMANG", "botswana_omang"),
+IMAGE = make_image((900, 600))
+
+
+# ------------------------------------------------------------------ 1. the reading side: one OCR call, two layers
+@pytest.mark.parametrize("country,code,doc_type", [
+    ("ZM", "PASSPORT", "passport"), ("IN", "AADHAAR_MASKED", "aadhaar"), ("IN", "PAN", "pan"),
+    ("IN", "VOTER_ID", "voter_id"), ("IN", "DRIVING_LICENCE", "driving_licence"), ("BW", "OMANG", "botswana_omang"),
+    ("KE", "KENYA_ID", "kenya_id"), ("ZM", "ZAMBIA_NRC", "generic_id"), ("BW", "DRIVING_LICENCE", "generic_id"),
 ])
-async def test_each_id_type_passes_its_own_doc_type_and_only_the_image_bytes(make_service, code, doc_type):
+async def test_each_id_is_read_once_and_its_own_reader_gets_the_same_lines(make_service, country, code, doc_type):
     svc, mock = make_service()
-    out = await svc.extract_name(id_document_type=code, data=b"IMGBYTES")
-    assert mock.requests == [(doc_type, b"IMGBYTES")]  # raw bytes only: no content type
-    assert out.status == NameCheckStatus.PENDING and out.name == ID_NAME
-    assert (out.method, out.confidence, out.unsupported_file) == ("label", 0.85, False)
+    out = await svc.read(country=country, id_document_type=code, data=IMAGE)
+    assert len(mock.ocr_calls) == 1 and mock.requests == [(doc_type, IMAGE)]  # one AWS call; the reader reuses it
+    assert out.status == NameCheckStatus.PENDING and out.name == ID_NAME and out.method == "label"
+    assert "MOKOENA" in out.ocr_words and out.ocr_lines == 5 and (out.width, out.height) == (900, 600)
 
 
-@pytest.mark.parametrize("code", ["KCC", None, "NOPE"])
-async def test_an_id_type_without_a_verify_doc_type_is_skipped_without_calling_the_package(make_service, code):
+@pytest.mark.parametrize("country,code", [("IN", "KCC"), ("ZM", None), ("ZM", "NOPE"), ("XX", "GENERIC_ID")])
+async def test_an_id_without_a_reader_still_gets_the_all_text_words(make_service, country, code):
     svc, mock = make_service()
-    out = await svc.extract_name(id_document_type=code, data=b"IMG")
-    assert out.status == NameCheckStatus.SKIPPED and out.name is None and mock.requests == []
-    assert svc.verify_doc_type(code) is None
+    out = await svc.read(country=country, id_document_type=code, data=IMAGE)
+    assert len(mock.ocr_calls) == 1 and out.status == NameCheckStatus.PENDING and "ZUMA" in out.ocr_words
+    if code != "GENERIC_ID":
+        assert mock.requests == [] and out.name is None
 
 
-async def test_switched_off_is_skipped_without_calling_the_package(make_service):
+async def test_switched_off_is_skipped_without_calling_aws(make_service):
     svc, mock = make_service(doc_extract_enabled=False)
-    assert not svc.available
-    assert (await svc.extract_name(id_document_type="PASSPORT", data=b"IMG")).status == NameCheckStatus.SKIPPED
-    assert mock.requests == []
+    out = await svc.read(country="ZM", id_document_type="ZAMBIA_NRC", data=IMAGE)
+    assert out.status == NameCheckStatus.SKIPPED and mock.ocr_calls == [] and mock.requests == []
 
 
-async def test_a_result_with_only_full_name_is_enough(make_service):
+async def test_the_configured_labels_are_read_before_the_package_reader(make_service):
     svc, mock = make_service()
-    mock.default = found("pan", "  rajesh   KUMAR ", given_names=None, surname=None)
-    out = await svc.extract_name(id_document_type="PAN", data=b"IMG")
-    assert out.status == NameCheckStatus.PENDING and out.name == "rajesh KUMAR"  # whitespace normalised, nothing else
+    mock.ocr_text = ["REPUBLIC OF ZAMBIA", "NATIONAL REGISTRATION CARD", "NAME", "MWILA CHANDA BANDA", "SEX M"]
+    out = await svc.read(country="ZM", id_document_type="ZAMBIA_NRC", data=IMAGE)
+    assert out.name == "MWILA CHANDA BANDA" and out.method == "config_label" and mock.requests == []
 
 
-async def test_found_false_is_not_found_and_an_empty_name_is_too(make_service):
+async def test_no_label_and_no_name_from_the_reader_leaves_layer_2_empty(make_service):
     svc, mock = make_service()
-    mock.default = not_found("passport")
-    out = await svc.extract_name(id_document_type="PASSPORT", data=b"IMG")
-    assert out.status == NameCheckStatus.NOT_FOUND and out.name is None and not out.unsupported_file
-    mock.default = found("passport", "   ")
-    assert (await svc.extract_name(id_document_type="PASSPORT", data=b"IMG")).status == NameCheckStatus.NOT_FOUND
+    mock.default = not_found("kenya_id")
+    out = await svc.read(country="KE", id_document_type="KENYA_ID", data=IMAGE)
+    assert out.status == NameCheckStatus.PENDING and out.name is None and "THABO" in out.ocr_words
 
 
 @pytest.mark.parametrize("failure,status,unsupported,reason", [
-    (UnsupportedDocType("nope"), NameCheckStatus.SKIPPED, False, "unsupported_doc_type"),
-    (UnsupportedFile("not a JPEG/PNG"), NameCheckStatus.NOT_FOUND, True, "unsupported_file"),
     (RekognitionServiceError("AWS failed", "ThrottlingException"), NameCheckStatus.ERROR, False, "ThrottlingException"),
-    (RuntimeError("anything else"), NameCheckStatus.ERROR, False, "RuntimeError"),
+    (RekognitionServiceError("denied", "AccessDeniedException"), NameCheckStatus.ERROR, False, "AccessDeniedException"),
+    (RuntimeError("NoCredentials"), NameCheckStatus.ERROR, False, "RuntimeError"),
 ])
-async def test_package_exceptions_become_statuses_and_never_reach_the_caller(make_service, failure, status, unsupported, reason):
+async def test_ocr_failures_become_statuses_and_never_reach_the_caller(make_service, failure, status, unsupported, reason):
     svc, mock = make_service()
-    mock.script = [failure, failure, failure]
-    out = await svc.extract_name(id_document_type="PASSPORT", data=b"IMG")
-    assert (out.status, out.unsupported_file, out.reason, out.name) == (status, unsupported, reason, None)
-    assert len(mock.requests) == 1  # ezina_id_verify already retries AWS errors: nothing is retried here
+    mock.script = [failure]
+    out = await svc.read(country="ZM", id_document_type="ZAMBIA_NRC", data=IMAGE)
+    assert (out.status, out.unsupported_file, out.reason) == (status, unsupported, reason) and out.ocr_words == []
 
 
-async def test_a_doc_type_that_differs_from_the_one_passed_is_logged_without_personal_data(make_service, caplog):
+async def test_a_file_that_is_not_an_image_is_unsupported_without_calling_aws(make_service):
     svc, mock = make_service()
-    mock.default = found("generic_id", ID_NAME)
-    with caplog.at_level(logging.WARNING, logger="ezina"):
-        out = await svc.extract_name(id_document_type="PASSPORT", data=b"IMG")
-    assert out.status == NameCheckStatus.PENDING  # still usable
-    assert "differs" in caplog.text and ID_NAME not in app_log_text(caplog)
+    out = await svc.read(country="ZM", id_document_type="ZAMBIA_NRC", data=b"not an image")
+    assert (out.status, out.unsupported_file, out.reason) == (NameCheckStatus.NOT_FOUND, True, "unsupported_file")
+    assert mock.ocr_calls == []
 
 
-async def test_the_service_logs_status_method_confidence_and_timing_but_never_the_name(make_service, caplog):
+@pytest.mark.parametrize("text", [[], ["*"], ["ID", "12345678"]])
+async def test_too_little_ocr_text_is_an_error(make_service, text):
     svc, mock = make_service()
-    mock.default = found("passport", ID_NAME, given_names="Thabo Zuma", surname="Mokoena", warnings=["x"])
-    with caplog.at_level(logging.DEBUG, logger="ezina"):
-        await svc.extract_name(id_document_type="PASSPORT", data=b"IMG")
-    text = app_log_text(caplog)
-    assert "name check call" in text and "PENDING" in text and "label" in text and "0.85" in text
-    for secret in (ID_NAME, "Thabo", "Mokoena", "Zuma"):
-        assert secret not in text
+    mock.ocr_text = text
+    out = await svc.read(country="ZM", id_document_type="ZAMBIA_NRC", data=IMAGE)
+    assert out.status == NameCheckStatus.ERROR and out.reason == "ocr_too_little_text"
 
 
-# ------------------------------------------------------------------ 2. per-document configuration
-def test_configured_id_types_and_those_without_configuration():
-    expected = {"PASSPORT": "passport", "AADHAAR_MASKED": "aadhaar", "PAN": "pan", "VOTER_ID": "voter_id",
-                "DRIVING_LICENCE": "driving_licence", "OMANG": "botswana_omang", "KENYA_ID": "kenya_id"}
-    for code, doc_type in expected.items():
-        assert identity_flow.extraction_for(code).verify_doc_type == doc_type
-    for code in ("KCC", None, "NOPE"):
-        assert identity_flow.extraction_for(code) is None
+async def test_a_failing_package_reader_leaves_the_all_text_check(make_service):
+    svc, mock = make_service()
+    mock.default = None
+    mock.script = [lambda doc_type: (_ for _ in ()).throw(RuntimeError("bad documents.yaml"))]
+    out = await svc.read(country="IN", id_document_type="AADHAAR_MASKED", data=IMAGE)
+    assert out.status == NameCheckStatus.PENDING and out.name is None and out.ocr_words
 
 
-def test_every_shipped_verify_doc_type_is_a_document_type_ezina_id_verify_knows():
+# ------------------------------------------------------------------ 2. per-country ID documents (countries.yaml)
+def test_each_country_lists_its_ids_main_one_first():
+    first = {c: identity_flow.id_types(c)[0] for c in ("ZM", "KE", "BW", "IN")}
+    assert {c: t.name for c, t in first.items()} == {
+        "ZM": "National Registration Card (NRC)", "KE": "National ID card (including the Maisha card)",
+        "BW": "National Identity Card (Omang)", "IN": "Aadhaar card"}
+    assert [t.code for t in identity_flow.id_types("ZM")] == ["ZAMBIA_NRC", "PASSPORT", "DRIVING_LICENCE"]
+    assert identity_flow.find_type("IN", "KCC").verify_doc_type is None
+
+
+def test_a_country_without_ids_gets_the_generic_photo_id_and_a_warning(caplog):
+    identity_flow._warned.discard("XX")
+    with caplog.at_level(logging.WARNING, logger="ezina.identity"):
+        types = identity_flow.id_types("XX")
+    assert [t.code for t in types] == ["GENERIC_ID"] and "government-issued photo ID" in types[0].name
+    assert "no ID documents configured" in caplog.text
+    assert [t.code for t in identity_flow.id_types(None)] == ["GENERIC_ID"]
+
+
+def test_every_verify_doc_type_in_the_config_is_one_ezina_id_verify_knows():
     from ezina_id_verify.config import load_documents
 
     known = set(load_documents().doc_types)
-    for code in ("PASSPORT", "AADHAAR_MASKED", "PAN", "VOTER_ID", "DRIVING_LICENCE", "OMANG", "KENYA_ID"):
-        assert identity_flow.extraction_for(code).verify_doc_type in known
+    for c in countries.all_countries():
+        for t in c.id_documents:
+            assert t.verify_doc_type is None or t.verify_doc_type in known, (c.code, t.code)
+    assert countries.generic_id_document().verify_doc_type in known
 
 
-GOOD = """
-countries:
-  BW:
-    types:
-      - {code: PASSPORT, names: {en: "Passport"}}
-      - {code: OMANG, names: {en: "Omang"}}
-extraction:
-  PASSPORT: {verify_doc_type: passport}
-"""
-
-
-@pytest.fixture
-def config_file(tmp_path, monkeypatch):
-    path = tmp_path / "id_documents.yaml"
-    monkeypatch.setattr(identity_flow, "CONFIG_PATH", path)
-    identity_flow._load.cache_clear()
-    yield path
-    monkeypatch.undo()
-    identity_flow._load.cache_clear()
-
-
-def test_new_document_type_needs_only_a_config_change(config_file):
-    config_file.write_text(GOOD.replace("extraction:", "extraction:\n  OMANG: {verify_doc_type: kenya_id}"))
-    identity_flow.validate_config()
-    assert identity_flow.extraction_for("OMANG").verify_doc_type == "kenya_id"
-
-
-@pytest.mark.parametrize("bad,message", [
-    ("just: a mapping", "'countries'"),
-    (GOOD.replace("verify_doc_type: passport", "doc_type: passport, name_fields: [name]"), "extraction.PASSPORT: 'verify_doc_type'"),
-    (GOOD.replace("{verify_doc_type: passport}", "{verify_doc_type: ''}"), "extraction.PASSPORT: 'verify_doc_type'"),
-    (GOOD.replace("{verify_doc_type: passport}", "{verify_doc_type: [passport]}"), "extraction.PASSPORT: 'verify_doc_type'"),
-    (GOOD.replace("{verify_doc_type: passport}", "passport"), "extraction.PASSPORT: 'verify_doc_type'"),
-    (GOOD.replace("PASSPORT: {verify", "GHOST: {verify"), "'GHOST' is not an ID type"),
-    (GOOD.replace("extraction:\n  PASSPORT: {verify_doc_type: passport}", "extraction: [1, 2]"), "'extraction' must be a mapping"),
-    (GOOD.replace('{en: "Passport"}', "{}"), "needs an 'en' entry"),
-    ("countries: [unclosed", "not valid YAML"),
-])
-def test_malformed_config_fails_clearly_at_startup(config_file, bad, message):
-    config_file.write_text(bad)
-    with pytest.raises(identity_flow.ConfigError) as e:
-        identity_flow.validate_config()
-    assert message in str(e.value) and str(e.value).startswith("id_documents.yaml:")
-
-
-def test_shipped_config_is_valid():
-    identity_flow._load.cache_clear()
-    identity_flow.validate_config()
+def test_name_labels_are_validated_with_a_clear_message():
+    raw = {"default": "ZM", "farmer_fallback": "ZM", "generic_id_document": {"code": "G", "name": "Photo ID"},
+           "countries": [dict(code="ZM", name="Zambia", calling_code="260", currency={"code": "ZMW", "symbol": "K"},
+                              timezone="Africa/Lusaka", id_documents=[{"code": "NRC", "name": "NRC",
+                                                                       "name_labels": {"given_names": ["first"]}}])]}
+    with pytest.raises(countries.ConfigError, match="name_labels"):
+        countries.parse(raw)
 
 
 _STD_RECORD_FIELDS = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}  # timing floats are noise
@@ -268,7 +260,7 @@ def app_log_text(caplog) -> str:
 async def test_failure_does_not_block_the_farmer(env, api, failure):
     api.script = [failure] * 3
     await to_passport(env)
-    assert len(api.requests) == 1  # nothing is retried here: ezina_id_verify already retries AWS errors
+    assert len(api.ocr_calls) == 1 and api.requests == []  # not retried here: ezina_id_verify retries AWS errors
     d = await front(env)
     assert d.name_check_status == "ERROR" and d.extracted_name is None and d.name_checked_at is not None
     assert d.name_extract_method is None and d.name_extract_confidence is None
@@ -288,14 +280,6 @@ async def test_the_farmer_is_told_the_id_is_being_checked_before_the_result(env,
     assert (await front(env)).name_check_status == "MATCHED"
 
 
-async def test_no_checking_message_when_no_check_runs(env, api, config_file):
-    config_file.write_text(GOOD.replace("extraction:", '  KE:\n    types:\n      - {code: KENYA_ID, names: {en: "Kenyan ID"}}\nextraction:'))
-    # (no extraction entry for KENYA_ID in this file: nothing is checked)
-    identity_flow.validate_config()
-    await env.register_until("id")
-    assert api.requests == [] and HOLD not in env.graph.texts()
-
-
 async def test_no_checking_message_when_the_check_is_off(env, api):
     env.c.settings.doc_extract_enabled = False
     await to_passport(env)
@@ -303,12 +287,12 @@ async def test_no_checking_message_when_the_check_is_off(env, api):
 
 
 # ------------------------------------------------------------------ 6. flow: the farmer's choices
-async def test_change_my_name_updates_the_name_and_recompares_without_calling_the_api_again(env, api):
+async def test_change_my_name_updates_the_name_and_reruns_the_check_on_the_stored_id(env, api):
     await to_passport(env)
     await env.button("name_change", "Change my name")
     assert env.graph.texts()[-1] == "Please type your full name exactly as it is written on your ID."
     await env.text(ID_NAME)  # a name typed as written on the ID: no Claude call needed
-    assert len(api.requests) == 1  # no new API call
+    assert len(api.ocr_calls) == 2  # the stored ID is read again for the new name (nothing else is kept)
     d = await front(env)
     assert d.name_check_status == "MATCHED" and d.name_check_attempts == 1
     dr = await draft(env)
@@ -322,7 +306,7 @@ async def test_a_new_name_that_still_does_not_match_offers_the_buttons_again(env
     await env.text("Peter Dlamini")
     assert env.graph.last_buttons() == ["name_change", "id_reupload"]
     assert "(Peter Dlamini)" in env.graph.texts()[-1]
-    assert (await front(env)).name_check_attempts == 2 and len(api.requests) == 1
+    assert (await front(env)).name_check_attempts == 2 and len(api.ocr_calls) == 2
 
 
 async def test_an_invalid_new_name_is_asked_for_again(env, api):
@@ -339,7 +323,7 @@ async def test_upload_another_id_supersedes_the_old_one_and_checks_the_new_one(e
     await to_passport(env)
     first = await front(env)
     await env.button("id_reupload", "Upload another ID")
-    assert await env.step() == "COLLECT_ID_DOCUMENT" and "front" in env.graph.texts()[-1]  # a new photo is asked for
+    assert await env.step() == "COLLECT_ID_DOCUMENT" and "which ID" in env.graph.texts()[-1]  # which ID, then a photo
     assert await docs(env, IdentityDocument.id == first.id) == []  # the old ID is deleted, not kept
     api.name("John Kamau")  # the next ID carries the farmer's name
     await env.identity_image()
@@ -448,14 +432,14 @@ async def test_the_check_never_verifies_a_farmer(env, api):
 
 
 # ------------------------------------------------------------------ 8b. the Rekognition integration in the flow
-async def test_the_kenyan_id_is_passed_to_the_package_as_kenya_id(env, api):
-    doc_type = "kenya_id"
+async def test_the_main_id_of_the_farmers_country_is_passed_to_its_reader(env, api):
+    doc_type = "botswana_omang"  # the test number is Botswanan: the Omang, not a Kenyan ID
     api.name("John Kamau")
     await env.register_until("address")
     await env.identity_image()
     (row,) = [d for d in await docs(env) if d.kind == "ID_FRONT"]
     stored = await env.c.identity.storage.get(row.storage_key)
-    assert api.requests == [(doc_type, stored)]  # the stored ID front's bytes, nothing else
+    assert api.requests == [(doc_type, stored)] and api.ocr_calls  # the stored ID front's bytes, nothing else
     assert row.name_check_status == "MATCHED"
 
 
@@ -467,17 +451,20 @@ async def test_a_file_the_package_cannot_read_is_recorded_as_error_and_the_flow_
     assert await env.step() == "COLLECT_SELFIE" and M.NAME_NOT_READ in env.graph.texts()[-1]
 
 
-async def test_unsupported_doc_type_skips_the_check_and_the_flow_continues(env, api):
-    api.script = [UnsupportedDocType("not configured in ezina_id_verify")]
+async def test_an_unknown_reader_leaves_the_all_text_check_and_the_flow_continues(env, api):
+    api.default = None
+    api.script = [lambda doc_type: (_ for _ in ()).throw(UnsupportedDocType("not in ezina_id_verify"))]
+    api.name("John Kamau")
     await to_passport(env)
     d = await front(env)
-    assert d.name_check_status == "SKIPPED" and d.extracted_name is None and d.name_checked_at is None
-    assert await env.step() == "COLLECT_SELFIE" and "Got it" in env.graph.texts()[-1]
+    assert d.name_check_status == "MATCHED" and d.extracted_name is None  # Layer 1 alone
+    assert d.name_match_detail["decided_by"] == "all_text" and d.name_match_detail["tokens_matched"] == ["JOHN", "KAMAU"]
+    assert await env.step() == "COLLECT_SELFIE"
     assert (await draft(env))["id_front_doc"] == str(d.id)
 
 
-async def test_a_name_that_cannot_be_read_is_recorded_as_error_and_does_not_block(env, api):
-    api.default = not_found("passport")
+async def test_an_id_the_ocr_cannot_read_is_recorded_as_error_and_does_not_block(env, api):
+    api.ocr_text = ["*"]  # DetectText found (almost) nothing
     await to_passport(env)
     d = await front(env)
     assert d.status == "ACCEPTED" and d.name_check_status == "ERROR" and d.extracted_name is None

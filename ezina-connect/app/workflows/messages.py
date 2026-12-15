@@ -151,30 +151,49 @@ def name_mismatch_reply(given_name: str | None) -> Reply:
     )
 
 
+# The identity step's texts, by key and language ("en" is the fallback). Country and ID names are never written here:
+# they come from ezina_domain/config/countries.yaml (`id_documents`), so a new country needs no change in this file.
+ID_TEXTS: dict[str, dict[str, str]] = {
+    "en": {
+        "id.upload": "Now, to verify you, please send a clear photo of the *{side}* of your {id_name}.",
+        "id.how": "Tap 📎 (Attach) → Camera or Gallery (a PDF also works: 📎 → Document). Lay it flat in good "
+                  "light, with all 4 corners showing.",
+        "id.mask": "Before you take the photo, please *cover the first 8 digits* of the number.",
+        "id.private": "It is kept private and used only for verification. Please don't type the ID number.",
+        "id.optional": "This step is optional: you can tap Skip.",
+        "id.choose": "Now, to verify you, which ID will you send? It is kept private and used only for "
+                     "verification.",
+        "id.choose_first": "First, please choose which ID you want to send.",
+    },
+}
+
+
+def id_text(key: str, lang: str | None = None, **values: str) -> str:
+    table = ID_TEXTS.get((lang or "en").lower()) or ID_TEXTS["en"]
+    return (table.get(key) or ID_TEXTS["en"][key]).format(**values)
+
+
 def id_prompt(draft: Draft) -> Reply:
-    """The ID photo request (Kenya: the National ID only, so no type list; Zambia: NRC, passport or driving
-    licence). Never asks for a number."""
+    """The ID step, from the farmer's country's ID list (countries.yaml). Several IDs: "which ID will you send?" (a
+    list) first, then the photo request naming only the chosen ID (and only its tips: the Aadhaar masking tip for the
+    Aadhaar). One ID (or a country without a list: a government-issued photo ID): the photo request directly.
+    Never asks for a number."""
     if draft.name_awaiting:
         return Reply(NAME_ASK)
     if draft.name_choice_pending:
         return name_mismatch_reply(draft.full_name)
-    if not draft.id_type:  # a country with several ID types: choose one first
-        rows = [ListRow(f"{IDTYPE_PREFIX}{t.code}", t.name()[:24]) for t in identity_flow.id_types(draft.id_country)]
+    types = identity_flow.id_types(draft.id_country)
+    if not draft.id_type:  # several IDs: choose one first
+        rows = [ListRow(f"{IDTYPE_PREFIX}{t.code}", t.short[:24]) for t in types]
         rows.append(ListRow(IDTYPE_NONE, "I don't have any", "I don't have any of these"))
         rows.append(ListRow(BTN_SKIP, "Skip"))
-        return Reply(body="Now, to verify you, which ID card can you share? It is kept private and used only for "
-                     "verification.", list_rows=rows[:10], list_button_label="Choose ID")
+        return Reply(body=id_text("id.choose"), list_rows=rows[:10], list_button_label="Choose ID")
     t = identity_flow.find_type(draft.id_country, draft.id_type)
-    name = t.name() if t else "ID"
     side = "back" if draft.id_front_doc else "front"
-    lines = [
-        f"Now, to verify you, please send a clear photo of the *{side}* of your {name}: tap 📎 (Attach) → Camera "
-        "or Gallery (a PDF also works: 📎 → Document). Lay it flat in good light, with all 4 corners showing.",
-        "It is kept private and used only for verification. Please don't type the ID number.",
-        "This step is optional: you can tap Skip.",
-    ]
+    lines = [id_text("id.upload", side=side, id_name=t.name if t else "ID")]
     if t and t.mask and side == "front":
-        lines.insert(1, "Before you take the photo, please *cover the first 8 digits* of the number.")
+        lines.append(id_text("id.mask"))
+    lines += [id_text("id.how"), id_text("id.private"), id_text("id.optional")]
     return ask("\n".join(lines), skip=True)
 
 
@@ -234,7 +253,7 @@ def selfie_prompt(draft: Draft) -> Reply:
     )
 
 
-ID_NUMBER_REFUSED = "For your safety please don't type ID numbers. I only need a photo of the ID card."
+ID_NUMBER_REFUSED = "For your safety please don't type ID numbers. I only need a photo of your ID."
 REG_NUMBER_REDACTED = (
     "For safety, numbers with 8 or more digits are removed from messages. If your registration number is that long, "
     "please tap Skip: the Ezina team will read it from the certificate."

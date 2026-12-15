@@ -29,7 +29,7 @@ class Draft(FlowState):
     full_name: str | None = None
     farmer_type: str | None = None
     farmer_type_other: str | None = None
-    id_country: str = ""  # the issuing country of the ID asked for (from `country`'s settings: ZM → NRC etc.); never asked
+    id_country: str = ""  # the number's own country, whose IDs are asked for (countries.yaml id_documents); never asked
     preferred_language: str = "en"  # the only launch language; never asked
     # the farmer's address (not where they farm): typed text, or a WhatsApp location pin (+ its name/address if any)
     address_text: str | None = None
@@ -47,7 +47,7 @@ class Draft(FlowState):
 
     # Identity verification. Only references (identity_documents ids), flags and counters: never an ID number,
     # never image data.
-    id_type: str | None = None  # code from config/id_documents.yaml
+    id_type: str | None = None  # an id_documents code from ezina_domain/config/countries.yaml
     id_back_required: bool = False
     id_front_doc: str | None = None  # IdentityDocument UUID
     id_back_doc: str | None = None

@@ -191,6 +191,7 @@ async def get_farmer(farmer_id: uuid.UUID, session: AsyncSession = Depends(get_s
              "extracted_name": d.extracted_name, "name_check_attempts": d.name_check_attempts,
              "name_extract_method": d.name_extract_method, "name_extract_confidence": num(d.name_extract_confidence),
              "name_checked_at": iso(d.name_checked_at),
+             "name_match_detail": d.name_match_detail,  # which layer decided, tokens found, scores (no OCR text)
              "face_check_status": d.face_check_status, "face_check_attempts": d.face_check_attempts,
              "face_compared_id_document_id": str(d.face_compared_id_document_id) if d.face_compared_id_document_id else None,
              "face_verified": d.face_verified, "face_similarity": num(d.face_similarity),

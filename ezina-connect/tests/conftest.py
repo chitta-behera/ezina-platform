@@ -207,8 +207,15 @@ class Env:
         self.graph.media[mid] = (mime, data if data is not None else make_image(size, fmt))
         return mid
 
-    async def identity_image(self, wa_id: str = WA_ID, ts: int | None = None, **kw):
-        """Send a fresh, valid image (as a WhatsApp image message) unless kw says otherwise."""
+    async def identity_image(self, wa_id: str = WA_ID, ts: int | None = None, *, choose: bool = True, **kw):
+        """Send a fresh, valid image (as a WhatsApp image message) unless kw says otherwise. If "which ID?" is the
+        open question (several IDs: at the start, after Upload another ID, after editing the ID), the main ID is
+        chosen first, unless choose=False."""
+        from app.workflows import messages as M
+
+        texts = self.graph.texts()
+        if choose and texts and texts[-1].endswith(M.id_text("id.choose")):
+            await self.choose_main_id(wa_id)
         return await self.image(wa_id, self.add_media(**kw), ts=ts)
 
     async def document(self, wa_id: str = WA_ID, *, media_id: str | None = None, mime: str = "application/pdf",
@@ -283,8 +290,19 @@ class Env:
     FARMER_STEPS = ["start", "consent", "name", "type", "address", "id", "selfie", "submit"]
     ADDRESS = "Kiamba Village, Njoro, Nakuru"
 
-    async def register_until(self, point: str, *, skip_identity: bool = False, wa_id: str = WA_ID) -> None:
-        """Drive farmer registration (an individual farmer) through `point` (inclusive)."""
+    async def choose_main_id(self, wa_id: str = WA_ID) -> None:
+        """A country with several IDs is asked "which ID?" first: choose its main one (the first in countries.yaml)."""
+        from app.workflows import identity_flow
+        from ezina_domain.phone_country import country_from_phone
+
+        types = identity_flow.id_types(country_from_phone(wa_id))
+        if len(types) > 1:
+            await self.list_reply(f"idtype_{types[0].code}", types[0].short, wa_id=wa_id)
+
+    async def register_until(self, point: str, *, skip_identity: bool = False, wa_id: str = WA_ID,
+                             choose_id: bool = True) -> None:
+        """Drive farmer registration (an individual farmer) through `point` (inclusive). After the address, a country
+        with several IDs shows "which ID?": the main one is chosen unless choose_id=False (or the ID is skipped)."""
         for s in self.FARMER_STEPS[: self.FARMER_STEPS.index(point) + 1]:
             if s == "start":
                 await self.text("Hi", wa_id=wa_id)
@@ -296,6 +314,8 @@ class Env:
                 await self.list_reply("opt_individual", "Individual farmer", wa_id=wa_id)
             elif s == "address":
                 await self.text(self.ADDRESS, wa_id=wa_id)
+                if choose_id and not skip_identity:
+                    await self.choose_main_id(wa_id)
             elif s in ("id", "selfie"):
                 if skip_identity:
                     await self.button("nav_skip", "Skip", wa_id=wa_id)

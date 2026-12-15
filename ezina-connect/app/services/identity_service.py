@@ -228,54 +228,82 @@ class IdentityService:
 
     # ------------------------------------------------------------------ name check (advisory, ID_FRONT only)
     async def extract_name(self, doc: IdentityDocument, extract: DocExtractService) -> NameCheckStatus:
-        """Read the name on the stored ID image (ezina_id_verify) and keep only the name on the row.
+        """OCR the stored ID front (one AWS call) and keep, in memory only, what the comparison needs.
 
-        SKIPPED when the check is off, this ID type has no verify_doc_type (e.g. KCC) or the package does not know it
-        (extract_name is not called for a type without one); ERROR when the check could not run (the farmer is not
-        blocked, operations review it); NOT_FOUND when no name was read, or the image was not a usable JPEG/PNG
-        (`doc.name_check_reason` = "unsupported_file", so the farmer is asked for a clear photo); otherwise PENDING,
-        with `extracted_name` set, waiting for compare_name().
+        SKIPPED when the check is off; ERROR when the image could not be read, the OCR failed or read (almost)
+        nothing (the farmer is not blocked: operations review it); NOT_FOUND with `doc.name_check_reason` =
+        "unsupported_file" when the file is not a usable JPEG/PNG (the farmer is asked for a clear photo); otherwise
+        PENDING, with `extracted_name` set when Layer 2 found the printed name, waiting for compare_name().
         """
         doc.name_check_status, doc.extracted_name, doc.name_match_score = NameCheckStatus.PENDING.value, None, None
-        doc.name_extract_method = doc.name_extract_confidence = None
+        doc.name_extract_method = doc.name_extract_confidence = doc.name_match_detail = None
         doc.name_check_reason = None  # not a column: read once by the conversation in this same turn
-        if not extract.available or extract.verify_doc_type(doc.id_document_type) is None:
+        doc.ocr = None  # not a column: the OCR result of this turn (words in memory only)
+        if not extract.available:
             doc.name_check_status = NameCheckStatus.SKIPPED.value
             return NameCheckStatus.SKIPPED
         try:
             data = await self.storage.get(doc.storage_key)
-        except Exception as e:  # the stored image could not be read: never block the farmer
+        except Exception as e:  # the stored image could not be read (S3 AccessDenied, missing key...): never block
             doc.name_check_status, doc.name_checked_at = NameCheckStatus.ERROR.value, utcnow()
-            log.warning("name check error: flagged for operations review", extra={"reason": type(e).__name__, "doc": str(doc.id)})
+            doc.name_match_detail = {"reason": "storage_" + type(e).__name__}
+            self._log_name(doc, None, NameCheckStatus.ERROR, error="storage_" + type(e).__name__)
             return NameCheckStatus.ERROR
-        out = await extract.extract_name(id_document_type=doc.id_document_type, data=data)
+        out = await extract.read(country=doc.country, id_document_type=doc.id_document_type, data=data)
+        doc.ocr = out
         doc.name_check_status, doc.name_check_reason = out.status.value, out.reason
-        if out.status == NameCheckStatus.SKIPPED:  # the package does not know this doc_type: nothing was checked
+        if out.status == NameCheckStatus.SKIPPED:
             return NameCheckStatus.SKIPPED
         doc.name_checked_at = utcnow()
-        doc.name_extract_method, doc.name_extract_confidence = out.method, out.confidence
-        if out.status == NameCheckStatus.NOT_FOUND:
-            # OCR could not read a name (blurry, small, a PDF scan...): recorded as an error for the Ops review; the
-            # farmer is not blocked and the image is kept for the face check and the review
-            doc.name_check_status = NameCheckStatus.ERROR.value
-            log.warning("name check: no name read, flagged for operations review",
-                        extra={"reason": out.reason or "name_not_read", "doc": str(doc.id)})
+        if out.status != NameCheckStatus.PENDING:  # ERROR, or NOT_FOUND for an unusable file
+            doc.name_match_detail = {"reason": out.reason, "ocr_lines": out.ocr_lines}
+            self._log_name(doc, out, out.status, error=out.reason)
+            doc.name_check_status = NameCheckStatus.ERROR.value  # recorded as an error for the Ops review
             return NameCheckStatus.ERROR
-        if out.status == NameCheckStatus.ERROR:
-            log.warning("name check error: flagged for operations review", extra={"reason": out.reason, "doc": str(doc.id)})
-            return NameCheckStatus.ERROR
-        if out.status == NameCheckStatus.PENDING:
-            doc.extracted_name = out.name
-        return out.status
+        doc.extracted_name, doc.name_extract_method, doc.name_extract_confidence = out.name, out.method, out.confidence
+        return NameCheckStatus.PENDING
 
     def compare_name(self, doc: IdentityDocument, given_name: str | None) -> NameCheckStatus:
-        """Compare the farmer's name with the stored extracted name (no API call). Advisory: never verifies anyone."""
-        status, score = name_match.compare(
-            given_name, doc.extracted_name, threshold=self.s.name_match_threshold, partial=self.s.name_partial_threshold
-        )
+        """Compare the farmer's name with this turn's OCR result (no API call). Advisory: never verifies anyone.
+
+        Layer 1 (tokens over all the OCR text) always counts; Layer 2 (the printed name field) counts when it was
+        found. The stronger result is kept. ERROR when there is no OCR text to compare with (call extract_name first).
+        """
+        out = getattr(doc, "ocr", None)
+        layer1 = name_match.token_match(given_name, out.ocr_words if out else None)
+        layer2 = score2 = None
+        if doc.extracted_name:
+            layer2, score2 = name_match.compare(given_name, doc.extracted_name, threshold=self.s.name_match_threshold,
+                                                partial=self.s.name_partial_threshold)
+            if layer2 not in (NameCheckStatus.MATCHED, NameCheckStatus.PARTIAL, NameCheckStatus.MISMATCH):
+                layer2 = None
+        status = name_match.best(layer1.status, layer2) or NameCheckStatus.ERROR
+        score = max(layer1.score, score2 or 0.0) if status != NameCheckStatus.ERROR else None
         doc.name_check_status, doc.name_match_score, doc.name_checked_at = status.value, score, utcnow()
-        log.info("name check compared", extra={"status": status.value, "score": score, "doc": str(doc.id)})
+        doc.name_match_detail = {
+            "decided_by": "error" if status == NameCheckStatus.ERROR else
+                          ("printed_name" if layer2 == status and layer1.status != status else "all_text"),
+            "tokens_matched": list(layer1.found), "tokens_total": layer1.total, "all_text_status": layer1.status.value,
+            "all_text_score": layer1.score, "printed_name_status": layer2.value if layer2 else None,
+            "printed_name_score": score2, "ocr_lines": out.ocr_lines if out else 0,
+        }
+        self._log_name(doc, out, status, score=score, layer1=layer1, layer2=layer2)
         return status
+
+    @staticmethod
+    def _log_name(doc: IdentityDocument, out, status: NameCheckStatus, *, score: float | None = None,
+                  layer1=None, layer2=None, error: str | None = None) -> None:
+        """One line per ID name check: counts, sizes and a masked name only (never an ID number or OCR text)."""
+        log.info("id name check", extra={
+            "doc": str(doc.id), "country": doc.country, "doc_type": doc.id_document_type,
+            "image_bytes": out.image_bytes if out else None,
+            "image_size": f"{out.width}x{out.height}" if out and out.width else None,
+            "ocr_lines": out.ocr_lines if out else None, "ocr_ms": out.ms if out else None,
+            "name_candidate": name_match.mask_name(doc.extracted_name) if doc.extracted_name else None,
+            "name_method": doc.name_extract_method, "status": status.value, "score": score,
+            "tokens_found": len(layer1.found) if layer1 else None, "tokens_total": layer1.total if layer1 else None,
+            "printed_name_status": layer2.value if layer2 else None, "error": error,
+        })
 
     async def face_attempts(self, session: AsyncSession, farmer_id: uuid.UUID) -> int:
         """Failed face checks so far: the running total kept on the farmer's SELFIE rows (superseded ones included)."""

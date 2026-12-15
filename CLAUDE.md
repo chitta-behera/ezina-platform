@@ -60,9 +60,15 @@ ezina-core.
 - Language `en` is set, never asked. `farmers.country` is derived from the phone number's calling code
   (`workflows/phone_country.py`), never asked. **Country facts live only in `ezina_domain/config/countries.yaml`**
   (read through `ezina_domain.countries`): currency, time zone, phone, buyer tax ID, and the farmer registration
-  settings (address example, organisation options, bag size, ID country). Zambia (`ZM`, +260) is the pilot and the
-  default; its farmers are asked for the NRC, a passport or a driving licence. Numbers from countries without farmer
-  settings keep the Kenyan wording and the Kenyan National ID (`farmer_fallback: KE`). Never hard-code a country.
+  settings (address example, organisation options, bag size) and **the farmer IDs each country accepts**
+  (`id_documents`: display name, reader, name labels; several → the farmer chooses first, one → asked directly). Zambia (`ZM`, +260) is the pilot
+  and the default. The ID asked for is always that of the number's own country (+260 NRC, +254 National ID, +267
+  Omang, +91 Aadhaar); a country without `id_documents` gets the generic photo ID and a log warning. Numbers from
+  countries without farmer settings keep the Kenyan *wording* (`farmer_fallback: KE`), never the Kenyan ID. ID
+  messages are built from `messages.ID_TEXTS` keys + those names. Never hard-code a country or an ID name.
+- The ID name check never depends on a card layout: Layer 1 matches the farmer's name tokens against all the OCR
+  text (`name_match.token_match`); Layer 2 reads the printed name (countries.yaml `name_labels`, then the
+  ezina_id_verify reader) when it can. OCR text lives only in memory for the turn: never stored or logged.
 - Upload types are read from the file's bytes (`services/file_types.py`), never from WhatsApp's mime_type or the file
   name. Ops see files through the signed links of ezina-core's admin API, in ezina-console (the old `/ops` page and
   `api/admin.py` / `api/files.py` were removed from ezina-connect).
