@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     identity_local_dir: str = ""  # default: "<MEDIA_LOCAL_DIR>_identity"
     s3_bucket: str = ""
     s3_identity_bucket: str = ""
+    s3_region: str = ""  # e.g. af-south-1; empty: AWS_REGION / AWS_DEFAULT_REGION or the AWS config
     s3_endpoint_url: str = ""
     s3_access_key_id: str = ""
     s3_secret_access_key: SecretStr = SecretStr("")

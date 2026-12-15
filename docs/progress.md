@@ -40,6 +40,15 @@ Last updated: 2026-12-09
   (`buyer_digest`, formerly "Buyer daily email", which read as if it covered farmers too), Update price figures
   (`price_aggregation`), Expire old buying requests (`expiry`). Wording only; the jobs are unchanged. ezina-console
   36 tests, lint, typecheck and build pass.
+- **2026-12-15: `S3_REGION` setting.** With `MEDIA_STORAGE_BACKEND=s3`, both buckets (media and identity) use the
+  region from `S3_REGION` in `.env` (read by ezina-connect and ezina-core, passed to the S3 client in
+  `ezina_domain/storage.py`). Empty keeps AWS's own lookup (`AWS_REGION` / AWS config). Documented in `.env.example`,
+  the core README and the spec. ezina-core 219 tests (2 new), ezina-connect 384, all pass.
+- **2026-12-12: ezina-web: Frank Deya removed from "Meet the founders"** (owner request). Card, photos
+  (`founder-frank.webp/.jpg`) and LinkedIn link removed; two founders remain, unchanged and in order. Grid is two
+  columns from tablet up (max 880px), one on mobile. Intro now "A team based in Botswana and India, combining experience
+  in agriculture, trade and technology." Open for the owner: Nairobi in the contact page's "Where we work", Kenya as an
+  expansion market in the FAQ. Lint, typecheck, build pass.
 - **2026-12-10: `delete-farmer` command (testing only).** `cd ezina-core && ../.venv/bin/python -m app.cli
   delete-farmer --phone +2547…` removes a farmer and everything about them (rows and stored files: crops, uploads, ID
   photos, decisions, matches, conversation, messages) so one test phone can register again; asks for the phone number

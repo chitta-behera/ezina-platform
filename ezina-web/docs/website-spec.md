@@ -94,8 +94,8 @@ proof that the product works, but not as the main readers.
    move money or take a cut of farmer sales." Pricing: "Being validated: talk to us."
 8. **FAQ**: native `<details>/<summary>` accordion plus FAQPage JSON-LD: how verification works; what a buyer
    subscription includes; countries and crops; how farmer data is protected (access, consent); is it free for farmers.
-9. **Founders**: Alakanani Itireleng (Founder), Chitta Ranjan Behera (Co-founder, Engineering), Frank Deya
-   (Co-founder, Growth): photo, role, 3–4 line bio (agriculture, trade, tech, growth), LinkedIn link.
+9. **Founders**: Alakanani Itireleng (Founder), Chitta Ranjan Behera (Co-founder, Engineering): photo, role, 3–4
+   line bio, LinkedIn link. *(Frank Deya removed at the owner's request, 2026-12-12.)*
 10. **Closing CTA** *(early-access form removed 2026-11-27)*: "Let's grow a more connected agricultural future." with the early-access
     form (appLive false) or "Get Started" (true), a "Talk to us" email link and the farmer WhatsApp link.
 
@@ -390,6 +390,14 @@ Before a larger build or redesign, show the outline and the colour/typography di
   AI language provider as processors (`[TODO]` to confirm the list).
 - **Metadata:** `lib/metadata.ts` builds the full OG/Twitter set per page, because Next replaces (not merges) those
   objects in child routes.
+- **Frank Deya removed from the founders (owner request, 2026-12-12):** his card, photo (`founder-frank.webp/.jpg`) and
+  LinkedIn link are gone. Two founders remain, unchanged and in the same order. The grid is now two columns from
+  tablet up (`md:grid-cols-2`), capped at 880px so each card keeps about its former width on desktop instead of
+  leaving an empty third slot; one column on mobile. The intro now reads "A team based in Botswana and India,
+  combining experience in agriculture, trade and technology." (Kenya and "growth" came from his location and role).
+  Left for the owner to decide: Nairobi in the contact page's "Where we work", and Kenya as an expansion market in the
+  FAQ (both originally drawn from his bio). Earlier dated notes that mention "all three founders" are history and are
+  kept as written.
 
 ## 3. Checks to run after changes
 

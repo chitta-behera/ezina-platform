@@ -361,6 +361,7 @@ DATABASE_URL=
 ADMIN_API_KEY=
 MEDIA_STORAGE_BACKEND=        (local | s3)
 S3_BUCKET=
+S3_REGION=                    (region of both buckets, e.g. af-south-1)
 S3_ENDPOINT_URL=
 S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=

@@ -54,6 +54,7 @@ class S3Storage:
         self.encrypt = encrypt  # server-side encryption (identity bucket)
         self.client = boto3.client(
             "s3",
+            region_name=getattr(settings, "s3_region", "") or None,  # empty: AWS's own lookup (AWS_REGION etc.)
             endpoint_url=settings.s3_endpoint_url or None,
             aws_access_key_id=settings.s3_access_key_id or None,
             aws_secret_access_key=settings.s3_secret_access_key.get_secret_value() or None,

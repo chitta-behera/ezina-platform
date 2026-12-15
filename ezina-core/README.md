@@ -42,7 +42,7 @@ Tests (temporary SQLite, emails captured, Google mocked; no credentials needed):
 | `ZOHO_SMTP_HOST`, `ZOHO_SMTP_PORT` (465 SSL, or 587 STARTTLS), `ZOHO_SMTP_USER`, `ZOHO_SMTP_APP_PASSWORD`, `CORE_MAIL_FROM` | Email through Zoho (use a Zoho **app password**) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google"; the button is hidden while empty |
 | `CORE_MEDIA_DIR` (default `./core_media`), `CORE_MAX_UPLOAD_MB` (10) | Private storage for buyer documents |
-| `MEDIA_STORAGE_BACKEND`, `MEDIA_LOCAL_DIR`, `IDENTITY_LOCAL_DIR`, `S3_BUCKET`, `S3_IDENTITY_BUCKET`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Where ezina-connect stores farmer uploads; ezina-core reads the same storage to serve them to Ops (same values as ezina-connect; relative local paths are resolved from `../ezina-connect`) |
+| `MEDIA_STORAGE_BACKEND`, `MEDIA_LOCAL_DIR`, `IDENTITY_LOCAL_DIR`, `S3_BUCKET`, `S3_IDENTITY_BUCKET`, `S3_REGION`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Where ezina-connect stores farmer uploads; ezina-core reads the same storage to serve them to Ops (same values as ezina-connect; relative local paths are resolved from `../ezina-connect`) |
 | `ADMIN_FILE_URL_TTL_SECONDS` (3600) | Lifetime of the signed file links in the Ops review (signed with `CORE_SECRET_KEY`; without it, a per-process key) |
 | `SESSION_DAYS` (14), `EMAIL_VERIFY_HOURS` (24), `INVITE_HOURS` (72), `PASSWORD_RESET_HOURS` (2), `LOGIN_MAX_FAILURES` (5), `LOGIN_LOCKOUT_MINUTES` (15), `TERMS_VERSION` | Optional tuning |
 

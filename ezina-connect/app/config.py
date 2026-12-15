@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     media_storage_backend: str = "local"  # local | s3
     media_local_dir: str = "./media_store"
     s3_bucket: str = ""
+    s3_region: str = ""  # e.g. af-south-1; empty: AWS_REGION / AWS_DEFAULT_REGION or the AWS config
     s3_endpoint_url: str = ""
     s3_access_key_id: str = ""
     s3_secret_access_key: SecretStr = SecretStr("")

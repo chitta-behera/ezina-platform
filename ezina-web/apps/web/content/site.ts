@@ -599,7 +599,7 @@ export const founders = {
     "Ezina combines AI-powered validation, satellite and photo checks, and real market data, so farmers and buyers can trade with confidence.",
   foundersHeading: "Meet the founders",
   foundersIntro:
-    "A team based in Botswana, Kenya and India, combining experience in agriculture, trade, technology and growth.",
+    "A team based in Botswana and India, combining experience in agriculture, trade and technology.",
   /** Visible text of each founder's LinkedIn link; the accessible name is "<name> on LinkedIn". */
   linkedinLabel: "LinkedIn",
   linkedinAria: "on LinkedIn",
@@ -617,13 +617,6 @@ export const founders = {
       photo: "/images/founder-chitta",
       bio: "Leads engineering, product architecture and technical strategy from Bengaluru, India. A technology and AI leader with over 20 years of experience, most recently Senior Architect at Brillio, he has built enterprise platforms, multi-agent systems and intelligent automation.",
       linkedin: "https://www.linkedin.com/in/chittab/",
-    },
-    {
-      name: "Frank Deya",
-      role: "Co-founder, Growth",
-      photo: "/images/founder-frank",
-      bio: "Leads growth, commercial strategy and partnerships from Nairobi, Kenya. He has more than eight years of experience building markets across Africa, including expansion across eight markets as Director for Africa at Coin Gaming Network, and Gates Foundation funding as COO of Bitsoko.",
-      linkedin: "https://www.linkedin.com/in/frank-deya-088a2357/",
     },
   ],
 };

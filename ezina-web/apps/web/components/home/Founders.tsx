@@ -18,7 +18,7 @@ export function Founders() {
           <h3 className="font-display text-[22px] font-bold leading-snug text-navy-deep sm:text-[26px]">{founders.foundersHeading}</h3>
           <p className="mt-2 max-w-[720px] text-[16px] text-muted sm:text-[17px]">{founders.foundersIntro}</p>
 
-          <ul className="mt-8 grid gap-6 md:grid-cols-3">
+          <ul className="mt-8 grid max-w-[880px] gap-6 md:grid-cols-2">
             {founders.people.map((p) => (
               <li key={p.name} className="flex flex-col rounded-[14px] border border-line bg-cream p-6">
                 <picture>
