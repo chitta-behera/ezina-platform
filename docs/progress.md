@@ -40,6 +40,11 @@ Last updated: 2026-12-09
   (`buyer_digest`, formerly "Buyer daily email", which read as if it covered farmers too), Update price figures
   (`price_aggregation`), Expire old buying requests (`expiry`). Wording only; the jobs are unchanged. ezina-console
   36 tests, lint, typecheck and build pass.
+- **2026-12-15: `sslrootcert` in `DATABASE_URL` (for AWS RDS).** SSL to Postgres was already always verified against
+  the system's CAs, which don't include Amazon's RDS CA, so RDS failed with CERTIFICATE_VERIFY_FAILED. The URL can now
+  name a CA bundle: `?sslmode=verify-full&sslrootcert=/path/global-bundle.pem` (verification stays on). Same change in
+  `ezina_domain/database.py` (ezina-connect) and `ezina-core/app/database.py` (ezina-core, Alembic). Tests in
+  `ezina-core/tests/test_database_url.py`.
 - **2026-12-15: `S3_REGION` setting.** With `MEDIA_STORAGE_BACKEND=s3`, both buckets (media and identity) use the
   region from `S3_REGION` in `.env` (read by ezina-connect and ezina-core, passed to the S3 client in
   `ezina_domain/storage.py`). Empty keeps AWS's own lookup (`AWS_REGION` / AWS config). Documented in `.env.example`,

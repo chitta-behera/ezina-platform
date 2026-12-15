@@ -1,6 +1,7 @@
 """Async SQLAlchemy engine and declarative base (the same database as ezina-connect, separate tables)."""
 from __future__ import annotations
 
+import ssl
 import uuid
 from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
@@ -49,9 +50,11 @@ def normalize_database_url(url: str) -> tuple[str, dict]:
         parsed = urlparse(url)
         query = dict(parse_qsl(parsed.query))
         sslmode = query.pop("sslmode", None)
+        rootcert = query.pop("sslrootcert", None)
         query.pop("channel_binding", None)
         if sslmode and sslmode != "disable":
-            connect_args["ssl"] = True
+            # Always verified. sslrootcert: a CA bundle to trust instead of the system's (AWS RDS: global-bundle.pem).
+            connect_args["ssl"] = ssl.create_default_context(cafile=rootcert) if rootcert else True
         connect_args["statement_cache_size"] = 0  # PgBouncer transaction pooling (Supabase / Neon pooled URLs)
         url = urlunparse(parsed._replace(query=urlencode(query)))
     return url, connect_args
