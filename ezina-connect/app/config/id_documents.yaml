@@ -26,8 +26,15 @@ extraction:
     verify_doc_type: "botswana_omang"
   KENYA_ID:
     verify_doc_type: "kenya_id"
+  ZAMBIA_NRC:
+    verify_doc_type: "generic_id"  # ezina_id_verify has no NRC layout yet: labels / layout best effort
 
 countries:
+  ZM:  # the pilot country: the Zambian National Registration Card first; never the number, only the photo
+    types:
+      - {code: ZAMBIA_NRC, names: {en: "NRC (National Registration Card)"}, back: false, mask: false}
+      - {code: PASSPORT, names: {en: "Passport"}, back: false, mask: false}
+      - {code: DRIVING_LICENCE, names: {en: "Driving licence"}, back: false, mask: false}
   KE:  # the launch country: only the Kenyan National Identity Card (sent as a photo or a PDF)
     types:
       - {code: KENYA_ID, names: {en: "Kenyan National ID card"}, back: false, mask: false}

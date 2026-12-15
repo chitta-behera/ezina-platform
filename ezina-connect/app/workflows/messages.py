@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from ezina_domain import countries
 from app.enums import FarmerStatus, IdentityStatus, Step
 from app.schemas.conversation import Button, CropDraft, Draft, ListRow, Reply
 from app.workflows import crop_catalog, crop_flow, farmer_flow, identity_flow, units
@@ -86,9 +87,12 @@ def _org_word(d: Draft) -> str:
     return {"group": "group", "cooperative": "cooperative"}.get(d.farmer_type or "", "organization")
 
 
-ADDRESS_QUESTION = (
-    "What is your address? Please type your village/town, area and county. For example: _Kiamba Village, Njoro, Nakuru_"
-)
+def address_question(country: str | None) -> str:
+    p = countries.farmer_profile(country)
+    return f"What is your address? Please type your {p.address_parts}. For example: _{p.address_example}_"
+
+
+ADDRESS_QUESTION = address_question("KE")  # Kenya's (and the fallback's) wording
 
 
 def farmer_step_reply(step: Step, d: Draft) -> Reply:
@@ -96,19 +100,20 @@ def farmer_step_reply(step: Step, d: Draft) -> Reply:
     if s == Step.NAME:
         return ask("What is your full name?")
     if s == Step.FARMER_TYPE:
-        return ask("What type of farmer are you?", choices=_opt(farmer_flow.type_options()), list_label="Farmer type")
+        return ask("What type of farmer are you?", choices=_opt(farmer_flow.type_options(d)), list_label="Farmer type")
     if s == Step.FARMER_TYPE_OTHER:
         return ask("Please describe what type of farmer you are, in a few words.")
     if s == Step.ADDRESS:
-        return ask(ADDRESS_QUESTION)
+        return ask(address_question(d.country))
     if s == Step.ORG_NAME:
         return ask(f"What is the name of your {_org_word(d)}?")
     if s == Step.LEGAL_STRUCTURE:
         return ask(f"What is the legal structure of your {_org_word(d)}?", choices=_opt(farmer_flow.legal_options(d)),
                    list_label="Legal structure")
     if s == Step.REG_NUMBER:
-        return ask(f"What is the registration number of your {_org_word(d)}? If it isn't registered or you don't "
-                   "have the number, tap Skip.", skip=True)
+        hint = countries.farmer_profile(d.country).registration_hint
+        return ask(f"What is {hint} of your {_org_word(d)}? If it isn't registered or you don't have the number, "
+                   "tap Skip.", skip=True)
     if s == Step.MEMBER_COUNT:
         return ask(f"How many members does your {_org_word(d)} have? Please type a number, for example *25*.")
     if s == Step.APPLICANT_ROLE:
@@ -147,7 +152,8 @@ def name_mismatch_reply(given_name: str | None) -> Reply:
 
 
 def id_prompt(draft: Draft) -> Reply:
-    """The ID photo request (Kenya: the National ID only, so no type list). Never asks for a number."""
+    """The ID photo request (Kenya: the National ID only, so no type list; Zambia: NRC, passport or driving
+    licence). Never asks for a number."""
     if draft.name_awaiting:
         return Reply(NAME_ASK)
     if draft.name_choice_pending:
@@ -250,7 +256,7 @@ def _identity_line(status: IdentityStatus) -> str:
 
 
 def farmer_summary_lines(d: Draft) -> list[str]:
-    ftype = farmer_flow.option_label(farmer_flow.type_options(), d.farmer_type)
+    ftype = farmer_flow.option_label(farmer_flow.type_options(d), d.farmer_type)
     if d.farmer_type == "other" and d.farmer_type_other:
         ftype = f"Other ({d.farmer_type_other})"
     lines = [
@@ -426,7 +432,11 @@ def crop_step_reply(step: Step, c: CropDraft, *, today: date) -> Reply:
         return ask(f"Is that {units.fmt_number(c.qty_value)} kg, bags or tonnes?",
                    choices=_opt(crop_flow.QTY_OPTIONS))
     if s == Step.KG_PER_BAG:
-        return ask("How many kg does one bag hold? For example *90*.")
+        p = countries.farmer_profile(c.country)
+        quick = [(str(p.bag_kg_button), f"{p.bag_kg_button} kg", None)] if p.bag_kg_button else None
+        return ask(f"How many kg does one bag hold? For example *{p.bag_kg_example}*."
+                   + (" Tap the button, or type another number." if quick else ""),
+                   choices=_opt(quick) if quick else None)
     if s == Step.SALE_QTY:
         unit = units.QTY_LABEL.get(c.qty_unit or "", "")
         return ask(f"How much of it will be available for sale, in {unit}? Please type a number (at most "

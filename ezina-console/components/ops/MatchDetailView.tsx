@@ -13,6 +13,7 @@ import { Alert, Button, Spinner, TextArea } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { EVENT_LABEL, SCORE_PARTS, opsMatchApi, type MatchAction, type MatchDetail } from "@/lib/matching";
 import { fmtDate, fmtMonth, fmtNum } from "@/lib/ops";
+import { money, symbolFor, useCountries } from "@/lib/countries";
 
 const DIALOG: Record<"reject" | "note", { title: string; label: string; button: string }> = {
   reject: { title: "Reject this match", label: "Reason (only Ops see it)", button: "Reject match" },
@@ -54,20 +55,22 @@ export function ScoreBreakdown({ m }: { m: MatchDetail }) {
 }
 
 function PriceCompare({ m }: { m: MatchDetail }) {
+  const countries = useCountries();
   const i = m.price.insight;
   const c = m.price.comparison;
   if (!i.available) return <p className="text-sm text-muted">Not enough price data for this crop and area yet.</p>;
+  const sym = symbolFor(countries, i.currency);
   return (
     <div className="space-y-2 text-sm">
       <p>{i.text}</p>
       {i.p25 !== null && i.p75 !== null && (
         <p className="text-muted">
-          Middle half of prices: {fmtNum(i.p25, 2)}–{fmtNum(i.p75, 2)} {i.currency}/kg ({i.period_type === "month" ? "month of" : "week of"} {fmtDate(i.period_start)})
+          Middle half of prices: {money(i.p25, sym)}–{money(i.p75, sym, "kg")} ({i.period_type === "month" ? "month of" : "week of"} {fmtDate(i.period_start)})
         </p>
       )}
       {c && (
         <p className={c.difference_pct >= 0 ? "text-ok" : "text-warn"}>
-          This buyer offers {fmtNum(c.offer_mid_per_kg, 2)} {i.currency}/kg at the midpoint:{" "}
+          This buyer offers {money(c.offer_mid_per_kg, sym, "kg")} at the midpoint:{" "}
           <strong>
             {Math.abs(c.difference_pct)}% {c.difference_pct >= 0 ? "above" : "below"}
           </strong>{" "}

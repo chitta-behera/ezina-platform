@@ -58,7 +58,11 @@ ezina-core.
   they farm. A crop field's location comes only from the WhatsApp location pin in Crop Registration. Never ask farmers
   to type GPS coordinates.
 - Language `en` is set, never asked. `farmers.country` is derived from the phone number's calling code
-  (`workflows/phone_country.py`), never asked. The ID step asks for the Kenyan National ID only.
+  (`workflows/phone_country.py`), never asked. **Country facts live only in `ezina_domain/config/countries.yaml`**
+  (read through `ezina_domain.countries`): currency, time zone, phone, buyer tax ID, and the farmer registration
+  settings (address example, organisation options, bag size, ID country). Zambia (`ZM`, +260) is the pilot and the
+  default; its farmers are asked for the NRC, a passport or a driving licence. Numbers from countries without farmer
+  settings keep the Kenyan wording and the Kenyan National ID (`farmer_fallback: KE`). Never hard-code a country.
 - Upload types are read from the file's bytes (`services/file_types.py`), never from WhatsApp's mime_type or the file
   name. Ops see files through the signed links of ezina-core's admin API, in ezina-console (the old `/ops` page and
   `api/admin.py` / `api/files.py` were removed from ezina-connect).

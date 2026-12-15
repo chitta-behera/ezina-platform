@@ -87,7 +87,8 @@ PER_KG = Numeric(16, 4)
 
 class Country(Base):
     """Per-country settings for buyers: currency (shown, never typed by the buyer) and the time zone used for
-    expiry. Seeded by migration core_0003 (KE, IN, BW); add a row to open a country."""
+    expiry. Copied from ezina_domain/config/countries.yaml (migration core_0006 and every ezina-core start:
+    app/countries.py); `active` is kept here."""
     __tablename__ = "countries"
 
     code: Mapped[str] = mapped_column(String(2), primary_key=True)  # ISO 3166-1 alpha-2
@@ -96,6 +97,7 @@ class Country(Base):
     currency_symbol: Mapped[str] = mapped_column(String(8))
     timezone: Mapped[str] = mapped_column(String(64))  # IANA, e.g. Africa/Nairobi
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # lists and dropdowns
 
 
 class Grade(Base):

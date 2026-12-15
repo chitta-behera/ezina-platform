@@ -39,3 +39,5 @@ crops:
   - {id: onion, names: {en: Onion}, aliases: [onions, bulb onions, vitunguu]}
   - {id: french_beans, names: {en: French beans}, aliases: [green beans, snap beans]}
   - {id: chilli, names: {en: Chilli}, aliases: [chili, chillies, pilipili]}
+  - {id: cotton, names: {en: Cotton}, aliases: [seed cotton]}
+  - {id: rape, names: {en: Rape (leaf vegetable)}, aliases: [rape leaves, rape greens]}

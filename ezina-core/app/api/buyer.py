@@ -16,6 +16,7 @@ from app.container import Container
 from app.database import utcnow
 from app.deps import current_user, get_container, get_session, require_roles, same_origin
 from app.file_types import ALLOWED, EXTENSION, preview_kind, sniff_mime
+from ezina_domain import countries
 from ezina_domain.phone_country import country_from_phone
 from app.models import Buyer, BuyerDocument, BuyerReviewAction, BuyerStatus, BuyerType, DocKind, Role, User
 
@@ -38,7 +39,9 @@ def normalize_phone(raw: str) -> str:
     if digits.startswith("00"):
         digits = "+" + digits[2:]
     if not re.fullmatch(r"\+[1-9]\d{7,14}", digits):
-        raise _err("phone", "Enter the number with its country code, for example +254 712 345 678.")
+        raise _err("phone", f"Enter the number with its country code, for example {countries.default().phone_example}.")
+    if (problem := countries.check_phone(digits)) is not None:  # e.g. Zambia: +260 and 9 digits
+        raise _err("phone", problem)
     return digits
 
 
@@ -65,7 +68,8 @@ def buyer_payload(b: Buyer, docs: list[BuyerDocument]) -> dict:
         "status": b.status, "editable": b.status in EDITABLE, "status_note": b.status_note,
         "submitted_at": b.submitted_at.isoformat() if b.submitted_at else None,
         "profile": {"phone": b.phone, "phone_verified": b.phone_verified_at is not None, "buyer_type": b.buyer_type,
-                    "buyer_type_other": b.buyer_type_other, "company_name": b.company_name},
+                    "buyer_type_other": b.buyer_type_other, "company_name": b.company_name,
+                    "country": b.country},  # from the phone number: tax ID label and check (Zambia: TPIN)
         "business": {"registration_number": b.registration_number, "legal_name": b.legal_name, "tax_id": b.tax_id,
                      "business_address": b.business_address, "website": b.website,
                      "years_in_operation": b.years_in_operation, "contact_person": b.contact_person,
@@ -199,6 +203,8 @@ async def put_business(body: Business, user: User = Depends(buyer_only), session
                   "contact_designation"):
             setattr(b, f, _clean(getattr(body, f)) if f != "business_address" else (body.business_address or "").strip() or None)
         b.website, b.years_in_operation = body.website, body.years_in_operation
+        if b.tax_id and (problem := countries.check_tax_id(b.country, b.tax_id)) is not None:  # Zambia: TPIN
+            raise _err("tax_id", problem)
     docs = await documents(session, b.user_id)
     if body.submit:
         missing = missing_for_submit(b, docs)

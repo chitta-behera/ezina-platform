@@ -7,6 +7,7 @@ corrections, resuming after a pause and needs_info updates need no special cases
 from __future__ import annotations
 
 from ezina_domain.review_fields import FARMER_FIELD_LABELS
+from ezina_domain import countries
 from app.enums import FarmerType, Step
 from app.schemas.conversation import Draft
 from app.workflows import identity_flow
@@ -199,12 +200,21 @@ def finish_edit(d: Draft) -> None:
     d.editing, d.edit_snapshot = None, None
 
 
-def type_options() -> list[tuple[str, str, str | None]]:
-    return FARMER_TYPES
+def type_options(d: Draft | None = None) -> list[tuple[str, str, str | None]]:
+    """The farmer types; the cooperative's label is the country's ("Cooperative" in Zambia)."""
+    label = countries.farmer_profile(d.country if d else None).cooperative_label
+    return [(c, label, None) if c == FarmerType.COOPERATIVE and label != t else (c, t, desc)
+            for c, t, desc in FARMER_TYPES]
 
 
 def legal_options(d: Draft) -> list[tuple[str, str, str | None]]:
-    return LEGAL_STRUCTURES.get(d.farmer_type or "", [])
+    """The country's one list for every organisation type (Zambia), else the per-type lists above."""
+    if d.farmer_type not in LEGAL_STRUCTURES:
+        return []
+    own = countries.farmer_profile(d.country).legal_structures
+    if own:
+        return [(code, label, None) for code, label in own]
+    return LEGAL_STRUCTURES[d.farmer_type]
 
 
 def option_label(options: list[tuple[str, str, str | None]], code: str | None) -> str:
@@ -248,7 +258,7 @@ def apply_text(d: Draft, step: Step, text: str) -> None:
         case Step.FARMER_TYPE_OTHER:
             d.farmer_type_other = v.validate_text(text, field="farmer_type_other", label="description")
         case Step.ADDRESS:
-            d.address_text, d.address_lat, d.address_lng = v.validate_address(text), None, None
+            d.address_text, d.address_lat, d.address_lng = v.validate_address(text, d.country), None, None
         case Step.ORG_NAME:
             d.org_name = v.validate_text(text, field="org_name", label="organization name")
         case Step.REG_NUMBER:
@@ -258,7 +268,7 @@ def apply_text(d: Draft, step: Step, text: str) -> None:
         case Step.APPLICANT_ROLE:
             d.applicant_role = v.validate_text(text, field="applicant_role", label="role", max_len=100)
         case Step.FARMER_TYPE | Step.LEGAL_STRUCTURE:
-            options = type_options() if step == Step.FARMER_TYPE else legal_options(d)
+            options = type_options(d) if step == Step.FARMER_TYPE else legal_options(d)
             code = match_option(options, text)
             if code is None or not apply_choice(d, step, code):
                 raise v.ValidationFailure(step.value.lower(), "Please choose one of the options from the list.")

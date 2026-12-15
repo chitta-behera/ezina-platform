@@ -7,6 +7,7 @@ import { Pagination, QueueTabs } from "@/components/ops/QueueTabs";
 import { Alert, Spinner } from "@/components/ui";
 import { fmtDate } from "@/lib/ops";
 import { opsBuyingApi, referenceApi, type Counts, type OpsRequestRow, type Page, type RequestStatus } from "@/lib/buying";
+import { useCountries } from "@/lib/countries";
 
 const TABS: { value: RequestStatus | ""; label: string }[] = [
   { value: "pending_review", label: "Pending review" },
@@ -24,6 +25,7 @@ export function BuyingQueue() {
   const [status, setStatus] = useState<RequestStatus | "">("pending_review");
   const [q, setQ] = useState("");
   const [crop, setCrop] = useState("");
+  const countries = useCountries();
   const [country, setCountry] = useState("");
   const [frequency, setFrequency] = useState("");
   const [location, setLocation] = useState("");
@@ -83,9 +85,11 @@ export function BuyingQueue() {
         </select>
         <select aria-label="Country" value={country} onChange={(e) => reset(setCountry)(e.target.value)} className={control}>
           <option value="">All countries</option>
-          <option value="KE">Kenya</option>
-          <option value="IN">India</option>
-          <option value="BW">Botswana</option>
+          {countries.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.name}
+            </option>
+          ))}
         </select>
         <select aria-label="Frequency" value={frequency} onChange={(e) => reset(setFrequency)(e.target.value)} className={control}>
           <option value="">Any frequency</option>

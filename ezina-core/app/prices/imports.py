@@ -63,7 +63,7 @@ async def run(session: AsyncSession, filename: str, data: bytes, uploaded_by: uu
     if missing:
         raise ImportError_(f"Missing columns: {', '.join(missing)}.")
 
-    countries = {c.code: c for c in (await session.execute(select(Country))).scalars()}
+    countries = {c.code: c for c in (await session.execute(select(Country).order_by(Country.sort_order, Country.code))).scalars()}
     crops: dict[str, str] = {}
     for c in (await session.execute(select(Crop))).scalars():
         for n in [c.id, *(c.names_by_locale or {}).values(), *(c.aliases or [])]:
@@ -90,7 +90,7 @@ async def run(session: AsyncSession, filename: str, data: bytes, uploaded_by: uu
 
         country = countries.get(get("country").upper())
         if country is None:
-            bad("country", f"Unknown country '{get('country')}' (use KE, IN, BW).")
+            bad("country", f"Unknown country '{get('country')}' (use {', '.join(countries)}).")
             continue
         crop_id = crops.get(norm(get("crop")))
         if crop_id is None:

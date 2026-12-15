@@ -30,6 +30,10 @@ FastAPI + async SQLAlchemy 2.x + Alembic, Python 3.12, venv at `../.venv`. See `
   `match_events` row and honours `expected_version`. Farmers' WhatsApp messages only via the
   `farmer_match_notifications` outbox (ezina-connect sends them); privacy filtering lives in `views.py` (no contact
   details before `connected`). Settings only through `config.update` (validated, logged in `config_changes`).
+- **Countries** come from `ezina_domain/config/countries.yaml` (Zambia first, the default). `app/countries.py` copies
+  them into the `countries` table at every start (and migration `core_0006`); only `active` is kept in the database.
+  The console reads `/api/reference/countries`, never a hard-coded list. Areas: `app/geo/data/admin_areas.csv`
+  (Zambia: 10 provinces, 116 districts, OCHA COD-AB / DMMU); Zambian provinces are named "… Province".
 - **Prices** (`app/prices/`): never show an offer figure with fewer than `price_min_buyers` distinct buyers, never one
   buyer's offer, never mix currencies. `/internal/*` needs `CORE_INTERNAL_TOKEN`.
 - Files for Ops (`api/admin_files.py`) need a signed-in admin / operation user **and** a valid, unexpired signature;

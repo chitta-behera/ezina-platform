@@ -9,11 +9,13 @@ import { Alert, Button, Spinner } from "@/components/ui";
 import { referenceApi, type AreaOption, type Page } from "@/lib/buying";
 import { MATCH_TABS, opsMatchApi, type Flag, type MatchCounts, type MatchFilters, type MatchRow, type MatchTab } from "@/lib/matching";
 import { fmtDate } from "@/lib/ops";
+import { useCountries } from "@/lib/countries";
 
 const LIMIT = 25;
 const control = "rounded-[var(--radius-btn)] border border-line bg-paper px-2 py-1.5 text-sm";
 
 export function MatchQueue() {
+  const countries = useCountries();
   const toast = useToast();
   const [tab, setTab] = useState<MatchTab | "">("suggested");
   const [f, setF] = useState<MatchFilters>({ sort: "score", order: "desc" });
@@ -115,9 +117,11 @@ export function MatchQueue() {
         </select>
         <select aria-label="Country" value={f.country ?? ""} onChange={(e) => set({ country: e.target.value, district: "" })} className={control}>
           <option value="">All countries</option>
-          <option value="KE">Kenya</option>
-          <option value="IN">India</option>
-          <option value="BW">Botswana</option>
+          {countries.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.name}
+            </option>
+          ))}
         </select>
         <select aria-label="District" value={f.district ?? ""} onChange={(e) => set({ district: e.target.value })} className={control} disabled={!f.country}>
           <option value="">{f.country ? "All districts" : "District: pick a country"}</option>

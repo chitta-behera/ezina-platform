@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { SOURCE_LABEL, type PriceSource, type PriceStat } from "@/lib/prices";
+import { money } from "@/lib/countries";
 
 // Categorical slots 1–3 of the validated reference palette (light; the console has no dark mode). Two of them are below
 // 3:1 against white, so every line is direct-labelled and the table view below the chart carries the numbers.
@@ -23,7 +24,7 @@ function label(period: string, type: "week" | "month"): string {
 }
 
 /** Median price per kg over time, one line per source, with the combined middle half (p25–p75) as a band. */
-export function PriceTrend({ stats, periodType, currency }: { stats: PriceStat[]; periodType: "week" | "month"; currency: string }) {
+export function PriceTrend({ stats, periodType, currency, symbol }: { stats: PriceStat[]; periodType: "week" | "month"; currency: string; symbol?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const periods = useMemo(() => [...new Set(stats.map((s) => s.period_start))].sort(), [stats]);
   const series = useMemo(
@@ -153,7 +154,7 @@ export function PriceTrend({ stats, periodType, currency }: { stats: PriceStat[]
                     {SOURCE_LABEL[s.src]}
                   </span>
                   <span className="tabular-nums">
-                    {st ? `${fmt(st.median)} ${currency}/kg` : "—"}
+                    {st ? money(st.median, symbol ?? currency, "kg") : "—"}
                     {st && !st.published && " (not published)"}
                   </span>
                 </div>

@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     core_match_trigger_seconds: int = 30  # how often queued "match this record" triggers are processed
     core_match_sweep_seconds: int = 300  # invalidation sweep, auto-approve, farmer notifications
     core_nightly_hour: int = 2  # local hour of the nightly jobs (re-check matches, buyer digest, price aggregation)
-    core_nightly_timezone: str = "Africa/Nairobi"
+    core_nightly_timezone: str = "Africa/Lusaka"  # Zambia, the pilot country
     core_price_days: int = 35  # the nightly price aggregation recomputes this many days back
     # service token for ezina-connect's calls to /internal/* (empty = the internal API is off)
     core_internal_token: SecretStr = SecretStr("")

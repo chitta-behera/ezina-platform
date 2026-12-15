@@ -97,7 +97,7 @@ export interface Buyer {
   editable: boolean;
   status_note: string | null;
   submitted_at: string | null;
-  profile: { phone: string | null; phone_verified: boolean; buyer_type: BuyerType | null; buyer_type_other: string | null; company_name: string | null };
+  profile: { phone: string | null; phone_verified: boolean; buyer_type: BuyerType | null; buyer_type_other: string | null; company_name: string | null; country?: string | null };
   business: {
     registration_number: string | null;
     legal_name: string | null;

@@ -6,12 +6,14 @@ import { OnboardingShell } from "@/components/OnboardingShell";
 import { Alert, Button, Field, Spinner } from "@/components/ui";
 import { api, ApiError, BUYER_TYPES, type Buyer, type BuyerType } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
+import { useCountries } from "@/lib/countries";
 
 const ROLES = ["buyer" as const];
 
 export default function ProfilePage() {
   const router = useRouter();
   const { me } = useMe(ROLES);
+  const countries = useCountries();
   const [buyer, setBuyer] = useState<Buyer | null>(null);
   const [phone, setPhone] = useState("");
   const [type, setType] = useState<BuyerType | "">("");
@@ -65,7 +67,7 @@ export default function ProfilePage() {
           label="Phone number"
           type="tel"
           autoComplete="tel"
-          placeholder="+254 712 345 678"
+          placeholder={countries.find((c) => c.default)?.phone_example ?? "+260 971 234 567"}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           error={errors.phone}

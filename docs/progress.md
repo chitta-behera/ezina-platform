@@ -40,6 +40,24 @@ Last updated: 2026-12-09
   (`buyer_digest`, formerly "Buyer daily email", which read as if it covered farmers too), Update price figures
   (`price_aggregation`), Expire old buying requests (`expiry`). Wording only; the jobs are unchanged. ezina-console
   36 tests, lint, typecheck and build pass.
+- **2026-12-15: Zambia (ZM), the first pilot country, everywhere.** Single source of country facts:
+  `ezina_domain/config/countries.yaml` (+ `ezina_domain/countries.py`): ZM first and the default (ZMW `K`,
+  Africa/Lusaka, en; provinces / districts; buyer TPIN 10 digits; PACRA). ezina-core: `countries.sort_order`,
+  migration `core_0006` (countries synced from the file; 10 provinces + 116 districts with points, source OCHA COD-AB
+  "Zambia - Subnational Administrative Boundaries", DMMU Zambia, reviewed 30 Oct 2025; province ids ISO 3166-2:ZM),
+  sync at every start, `/api/reference/countries`, request views carry `timezone`, buyer API carries `country`, phone
+  check (+260 + 9 digits), TPIN check for Zambian business buyers, nightly jobs default Africa/Lusaka, CSV import
+  error lists the countries; place search: "Central" inside an address no longer means the province, "Lusaka" inside
+  "Lusaka Province" no longer means the district. ezina-connect: drafts carry the farmer's country (from the phone);
+  Zambia gets its address example ("Chongwe, Lusaka Province"), "district", one organisation list (Cooperative
+  society, Registered company (PACRA), Farmer group / association, Other), "Cooperative", the PACRA hint, a 50 kg bag
+  button, ID types NRC / passport / driving licence (NRC name reading: ezina_id_verify's `generic_id`, untested on real
+  NRCs); NRC numbers typed in messages are redacted; crops cotton and rape added. Other countries unchanged (Kenyan
+  ID and wording as fallback). ezina-console: country dropdowns from the API (Zambia first; prices start on it), money
+  as `K10.50/kg`, request expiry in the country's time zone, onboarding placeholder +260 and TPIN / PACRA labels.
+  Tests: core 256, connect 390, console 41, all pass. Open: legal text for Zambia's Data Protection Act 2021 (no
+  text names another country's law); NRC name reading on real cards; ZICTA prefixes (only the length is checked);
+  local crop names; website wording (not changed).
 - **2026-12-15: `sslrootcert` in `DATABASE_URL` (for AWS RDS).** SSL to Postgres was already always verified against
   the system's CAs, which don't include Amazon's RDS CA, so RDS failed with CERTIFICATE_VERIFY_FAILED. The URL can now
   name a CA bundle: `?sslmode=verify-full&sslrootcert=/path/global-bundle.pem` (verification stays on). Same change in

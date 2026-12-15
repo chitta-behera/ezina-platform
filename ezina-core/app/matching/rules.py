@@ -96,6 +96,11 @@ def _kind(a: Area) -> str:
     return a.kind.replace("_", "-")
 
 
+def _named(a: Area) -> str:
+    """"Nakuru county", but "Lusaka Province" (Zambian province names already say it)."""
+    return a.name if a.name.lower().endswith(a.kind.replace("_", " ")) else f"{a.name} {_kind(a)}"
+
+
 # ------------------------------------------------------------------ parts
 def variety(c: CropSide, r: RequestSide) -> tuple[float, str, list[str]] | Skip:
     if r.variety_any:
@@ -152,7 +157,7 @@ def location(c: CropSide, r: RequestSide, ix: AreaIndex, limit_km: float) -> tup
         elif farm is not None and farm.id == ba.id:
             cand = (1.0, f"Same {_kind(ba)} ({ba.name})")
         elif farm is not None and farm.parent_id == ba.id:
-            cand = (1.0, f"In {ba.name} {_kind(ba)} ({farm.name})")
+            cand = (1.0, f"In {_named(ba)} ({farm.name})")
         elif farm_county is not None and ba.level == 2 and farm_county.id == ba.parent_id:
             cand = (PARTIAL, f"Same {_kind(farm_county)} ({farm_county.name}), near {ba.name}")
         if cand is None and point is not None and (centre := ix.centre(ba)) is not None:

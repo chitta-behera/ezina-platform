@@ -1,15 +1,36 @@
-"""Reference data for forms: crops, varieties of a crop, grades. Any signed-in user."""
+"""Reference data for forms: countries, crops, varieties of a crop, grades, areas. Any signed-in user."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.buying.models import Grade
+from app.buying.models import Country, Grade
 from app.deps import current_user, get_session
+from ezina_domain import countries as C
 from ezina_domain.models import Crop, CropVariety
 
 router = APIRouter(prefix="/api/reference", tags=["reference"], dependencies=[Depends(current_user)])
+
+
+@router.get("/countries")
+async def countries(session: AsyncSession = Depends(get_session)):
+    """Open countries in display order (the default, Zambia, first): currency, time zone, buyer tax ID rules."""
+    rows = (await session.execute(
+        select(Country).where(Country.active.is_(True)).order_by(Country.sort_order, Country.code))).scalars()
+    default = C.default().code
+    out = []
+    for r in rows:
+        c = C.get(r.code)
+        out.append({
+            "code": r.code, "name": r.name, "currency": r.currency, "currency_symbol": r.currency_symbol,
+            "timezone": r.timezone, "default": r.code == default, "pilot": bool(c and c.pilot),
+            "phone_example": c.phone_example if c else None, "admin_levels": list(c.admin_levels) if c else [],
+            "tax_id_label": c.buyer.tax_id_label if c else "Tax ID",
+            "tax_id_hint": c.buyer.tax_id_hint if c else None,
+            "registration_label": c.buyer.registration_label if c else "Company registration number",
+        })
+    return {"items": out, "default": default}
 
 
 @router.get("/crops")

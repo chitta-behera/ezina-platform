@@ -48,6 +48,8 @@ export interface BuyingRequest {
   status: RequestStatus;
   version: number;
   country: string;
+  /** The country's time zone: expiry and request dates are shown in it. */
+  timezone?: string | null;
   crop_id: string;
   crop_name: string;
   variety_id: string | null;

@@ -8,6 +8,7 @@ import { OnboardingShell } from "@/components/OnboardingShell";
 import { Alert, Button, Field, Spinner, TextArea } from "@/components/ui";
 import { api, ApiError, type Buyer, type BuyerDocument } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
+import { useCountries } from "@/lib/countries";
 
 const ROLES = ["buyer" as const];
 type BizKey = keyof Buyer["business"];
@@ -25,6 +26,7 @@ const EMPTY: Record<BizKey, string> = {
 export default function BusinessPage() {
   const router = useRouter();
   const { me } = useMe(ROLES);
+  const countries = useCountries();
   const [buyer, setBuyer] = useState<Buyer | null>(null);
   const [f, setF] = useState(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -43,6 +45,7 @@ export default function BusinessPage() {
 
   if (!me || !buyer) return <Spinner />;
   const individual = buyer.profile.buyer_type === "individual_trader";
+  const rules = countries.find((c) => c.code === buyer.profile.country); // Zambia: TPIN, PACRA
   const doc = (kind: BuyerDocument["kind"]) => buyer.documents.find((d) => d.kind === kind);
   const set = (k: BizKey) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const uploaded = (d: BuyerDocument) => {
@@ -105,8 +108,8 @@ export default function BusinessPage() {
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Company registration number" value={f.registration_number} onChange={set("registration_number")} error={errors.registration_number} maxLength={100} />
-              <Field label="Tax ID" value={f.tax_id} onChange={set("tax_id")} error={errors.tax_id} maxLength={100} />
+              <Field label={rules?.registration_label ?? "Company registration number"} value={f.registration_number} onChange={set("registration_number")} error={errors.registration_number} maxLength={100} />
+              <Field label={rules?.tax_id_label ?? "Tax ID"} hint={rules?.tax_id_hint ?? undefined} value={f.tax_id} onChange={set("tax_id")} error={errors.tax_id} maxLength={100} />
             </div>
             <Field label="Registered legal name" value={f.legal_name} onChange={set("legal_name")} error={errors.legal_name} maxLength={200} />
             <DocumentUpload kind="registration_certificate" label="Registration certificate" current={doc("registration_certificate")} error={errors.registration_certificate} onUploaded={uploaded} />

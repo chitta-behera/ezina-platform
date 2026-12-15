@@ -14,14 +14,14 @@ Ezina is a buyer-led agricultural sourcing and farmer verification platform. Its
 Farmers must be able to interact with Ezina entirely through WhatsApp. 
 
 Ezina will:
-- Register farmers through WhatsApp (Farmer Registration): consent, name, farmer type, the farmer's address (typed, or a location pin), organization details for groups, cooperatives and commercial farms, and optionally a photo or PDF of the Kenyan National ID and a selfie.
+- Register farmers through WhatsApp (Farmer Registration): consent, name, farmer type, the farmer's address (typed, or a location pin), organization details for groups, cooperatives and commercial farms, and optionally a photo or PDF of an ID (Zambia: NRC, passport or driving licence; Kenya and others: the Kenyan National ID) and a selfie.
 - Let the Ezina operations team (Ops) review every farmer: approve, reject, or ask for more information.
 - Let approved farmers register their crops (Crop Registration): crop, field location pin (optional), area, variety, planting and harvest months, expected quantity, quantity for sale and two photos. Ops review every crop too.
 - Let approved farmers view, edit and delete their crops ("My crops").
 - Show buyers only approved crops of approved farmers.
 - Notify farmers on WhatsApp about every Ops decision.
 
-Launch market: Kenya only (country KE, language English). Neither is asked; both are stored on the farmer for later expansion. Farmers write informally, with spelling mistakes; every answer is checked in Python and asked again, with an example, when it can't be used.
+Pilot country: **Zambia** (ZM, +260, the default), then Kenya; language English. Per-country settings live in `ezina_domain/config/countries.yaml`. Neither country nor language is asked; both are stored on the farmer for later expansion. Farmers write informally, with spelling mistakes; every answer is checked in Python and asked again, with an example, when it can't be used.
 
 ## 2. Technology Stack
 
@@ -127,9 +127,9 @@ Farmer Registration steps (app/workflows/farmer_flow.py):
 1. CONSENT – [Yes, I agree] / [No]. Yes creates the farmer with consent_given, consent_text_version (messages.CONSENT_TEXT_VERSION) and consent_at; status in_progress; language "en" is set; country is derived from the phone number's calling code (+254 → KE, +91 → IN); neither is asked. No stores nothing.
 2. NAME – trimmed, 2–100 characters, must contain letters (not only digits or emoji).
 3. FARMER_TYPE – Individual farmer, Farmer group, Cooperative / FPO, Commercial farm, Other. Other asks FARMER_TYPE_OTHER (a short description).
-4. ADDRESS – one question: "What is your address? Please type your village/town, area and county. For example: Kiamba Village, Njoro, Nakuru". Typed text (trimmed, at least 5 characters) → farmers.address_text; or a WhatsApp location pin → address_lat / address_lng, plus its name/address as address_text when WhatsApp sends them. This is where the farmer lives, never "where do you farm"; the farm location belongs to Crop Registration only.
+4. ADDRESS – one question, worded per country: Zambia "What is your address? Please type your village/town, area and district. For example: Chongwe, Lusaka Province"; Kenya (and the fallback) "… area and county. For example: Kiamba Village, Njoro, Nakuru". Typed text (trimmed, at least 5 characters) → farmers.address_text; or a WhatsApp location pin → address_lat / address_lng, plus its name/address as address_text when WhatsApp sends them. This is where the farmer lives, never "where do you farm"; the farm location belongs to Crop Registration only.
 5. Organization (not for individual farmers): ORG_NAME; LEGAL_STRUCTURE (list filtered by farmer type); REG_NUMBER (optional; a number of 8+ digits is removed at ingest like an ID number, so the farmer is asked to Skip); MEMBER_COUNT (whole number ≥ 1); APPLICANT_ROLE; ORG_CERTIFICATE (optional photo or PDF, stored in `media` for a manual Ops check).
-6. COLLECT_ID_DOCUMENT – optional; the Kenyan National ID card (photo or PDF), front only. Never ask for or repeat an ID number.
+6. COLLECT_ID_DOCUMENT – optional; Zambia: the farmer chooses NRC, passport or driving licence; Kenya and numbers from countries without settings: the Kenyan National ID card (photo or PDF), front only. NRC numbers typed in messages are hidden like other ID numbers. Never ask for or repeat an ID number.
 7. COLLECT_SELFIE – optional; a live selfie with a finger-count challenge.
 8. REVIEW – summary with [Submit] [Edit] [Cancel]. Edit shows a list of field groups (name, farmer_type, address, organization, id_document, selfie); the chosen group is asked again, then back to the review; Back during an edit keeps the earlier answer.
 9. Submit writes the answers to the farmer (and farmer_organizations), sets status pending_review and submitted_at, records the identity statuses and the verification summary, and confirms on WhatsApp.

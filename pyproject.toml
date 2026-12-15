@@ -43,6 +43,7 @@ include = ["ezina_id_verify*", "ezina_domain*"]
 [tool.setuptools.package-data]
 # config/ is a data folder (no __init__.py) next to the config.py module
 ezina_id_verify = ["config/*.yaml"]
+ezina_domain = ["config/*.yaml"]
 
 # Used when pytest runs for ezina_id_verify (ezina-connect has its own ezina-connect/pytest.ini, which wins inside that folder).
 [tool.pytest.ini_options]

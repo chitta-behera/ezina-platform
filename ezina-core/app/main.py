@@ -28,6 +28,12 @@ def create_app(container: Container | None = None) -> FastAPI:
             if c.settings.is_https and not c.settings.core_secret_key.get_secret_value():
                 raise RuntimeError("CORE_SECRET_KEY must be set when CONSOLE_URL is https")
         app.state.container = c
+        if owned:  # country facts: ezina_domain/config/countries.yaml → the countries table
+            from app import countries
+            from ezina_domain.countries import validate_config
+            validate_config()
+            async with c.db.sessionmaker() as session, session.begin():
+                await countries.sync(session)
         jobs = Jobs(c)
         if owned:  # tests run the jobs' functions directly
             jobs.start()

@@ -100,6 +100,10 @@ class Lookups:
         c = self.countries.get(code)
         return c.currency_symbol if c else ""
 
+    def timezone(self, code: str) -> str | None:
+        c = self.countries.get(code)
+        return c.timezone if c else None
+
     def variety(self, r: BuyingRequest) -> str | None:
         if r.variety_any:
             return "Any variety"
@@ -124,6 +128,7 @@ def request_row(r: BuyingRequest, locs: list[str], lk: Lookups, buyer_verified: 
         days_left = max(0, (expires - now).days)
     return {
         "id": str(r.id), "status": r.status, "version": r.version, "country": r.country,
+        "timezone": lk.timezone(r.country),  # the country's: expiry and dates are shown in it
         "crop_id": r.crop_id, "crop_name": lk.crops.get(r.crop_id, r.crop_id),
         "variety_id": r.variety_id, "variety_any": r.variety_any, "variety_other_text": r.variety_other_text,
         "variety_label": lk.variety(r),

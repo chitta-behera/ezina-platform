@@ -8,6 +8,7 @@ import { QueueTabs } from "@/components/ops/QueueTabs";
 import { Alert, Spinner } from "@/components/ui";
 import { fmtDate } from "@/lib/ops";
 import { buyingApi, type BuyingRequest, type Counts, type RequestStatus } from "@/lib/buying";
+import { fmtInZone } from "@/lib/countries";
 
 type Tab = RequestStatus | "open" | "closed" | "";
 const OPEN: RequestStatus[] = ["active", "pending_review", "needs_info", "paused"];
@@ -103,7 +104,7 @@ export function RequestList({ canCreate, reason }: { canCreate: boolean; reason:
                 <Fact k="Price" v={r.price_text} />
                 <Fact k="Frequency" v={r.frequency_label} />
                 <Fact k="Delivery" v={r.dates_text} />
-                <Fact k="Expires" v={r.expires_at ? fmtDate(r.expires_at) : null} />
+                <Fact k="Expires" v={r.expires_at ? fmtInZone(r.expires_at, r.timezone) : null} />
                 <Fact k="Updated" v={fmtDate(r.updated_at)} />
               </dl>
               {(r.status === "needs_info" || r.status === "rejected") && r.review_note && (

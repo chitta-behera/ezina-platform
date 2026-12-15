@@ -36,7 +36,9 @@ from app.enums import (
 )
 from app.logging_config import mask_phone
 from app.models import ConversationSession, Farmer, IdentityDocument, Media, Message
-from app.schemas.conversation import Button, CropDraft, Draft, ListRow, Reply
+from app.schemas.conversation import Button, CropDraft, Draft, FlowState, ListRow, Reply
+from app.workflows.phone_country import country_from_phone
+from ezina_domain import countries
 from app.services import crop_service, farmer_service
 from app.services.claude_service import ClaudeContext
 from app.services.core_client import CoreError
@@ -70,6 +72,8 @@ CROP_ACTION_IDS = {M.BTN_MENU_REGISTER_CROP, M.BTN_MENU_MY_CROPS, M.BTN_CROP_DEL
 
 @dataclass
 class Turn:
+    """One inbound message being handled. Every draft put on it gets the farmer's country (see `__setattr__`)."""
+
     sess: ConversationSession
     farmer: Farmer | None
     msg: Message
@@ -78,6 +82,19 @@ class Turn:
     draft: Draft  # farmer flows (and identity handling)
     crop: CropDraft  # crop flows
     returning: bool = False  # came back after a long pause in an unfinished registration
+
+    def __setattr__(self, name: str, value) -> None:
+        if name in ("draft", "crop") and value is not None:
+            stamp_country(value, self.wa_id)
+        object.__setattr__(self, name, value)
+
+
+def stamp_country(state: FlowState, wa_id: str) -> None:
+    """The farmer's registration country (and, for a farmer draft, the ID country), unless already set."""
+    if not state.country:
+        state.country = countries.farmer_profile(country_from_phone(wa_id)).country
+    if isinstance(state, Draft) and not state.id_country:
+        state.id_country = countries.farmer_profile(state.country).id_country
 
 
 def _norm(text: str) -> str:
@@ -565,6 +582,8 @@ class ConversationService:
                 crop_flow.apply_area_unit(t.crop, code)
             elif step == Step.QTY_UNIT:
                 crop_flow.apply_qty_unit(t.crop, code)
+            elif step == Step.KG_PER_BAG:  # the one-tap bag size (Zambia: 50 kg)
+                crop_flow.apply_kg_per_bag(t.crop, code)
             else:
                 return await self._ask(t)
         except ValidationFailure as e:

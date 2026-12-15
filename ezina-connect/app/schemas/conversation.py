@@ -18,6 +18,9 @@ class FlowState(BaseModel):
     edit_snapshot: dict[str, Any] | None = None
     # field groups the farmer may change (needs_info: only the ones Ops asked for). None means all of them.
     allowed_groups: list[str] | None = None
+    # whose registration settings apply (ezina_domain countries.yaml): the phone's country when it has farmer
+    # settings (Zambia, Kenya), else the fallback (Kenya). Set when the draft is created; never asked.
+    country: str = ""
 
 
 class Draft(FlowState):
@@ -26,7 +29,7 @@ class Draft(FlowState):
     full_name: str | None = None
     farmer_type: str | None = None
     farmer_type_other: str | None = None
-    id_country: str = "KE"  # the issuing country of the ID asked for (launch: the Kenyan National ID only); never asked
+    id_country: str = ""  # the issuing country of the ID asked for (from `country`'s settings: ZM → NRC etc.); never asked
     preferred_language: str = "en"  # the only launch language; never asked
     # the farmer's address (not where they farm): typed text, or a WhatsApp location pin (+ its name/address if any)
     address_text: str | None = None

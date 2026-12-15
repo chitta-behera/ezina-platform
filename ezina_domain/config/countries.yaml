@@ -1,0 +1,104 @@
+# Per-country facts: the single source for ezina-core, ezina-connect and (through ezina-core's
+# /api/reference/countries) ezina-console. Loaded and checked by ezina_domain/countries.py.
+#
+# The list order is the order everywhere (lists, dropdowns). `default` is the country used wherever a default is
+# needed. ezina-core copies code, name, currency, symbol, time zone and order into its `countries` table at startup
+# (and in migration core_0006); the table's `active` flag stays in the database.
+#
+# country fields
+#   code              ISO 3166-1 alpha-2
+#   calling_code      international calling code, without +
+#   national_digits   digits after the calling code; optional (only checked when given)
+#   phone_example     shown as a placeholder
+#   currency          ISO 4217 code, symbol (shown before the amount: K10.50/kg) and decimals
+#   timezone          IANA; used for "today", expiry and end-of-day rules of that country's records
+#   languages         WhatsApp languages at launch (later for Zambia: bem, nya, toi, loz)
+#   admin_levels      names of area levels 1 and 2 (app/geo/data/admin_areas.csv)
+#   buyer             tax ID label and optional check (regex), business registration label
+#   farmer            WhatsApp registration settings; a country without them uses `farmer_fallback`'s
+#     id_country        whose ID documents are asked for (ezina-connect config/id_documents.yaml)
+#     address_parts / address_example / admin_word   the address question, its example and the error message
+#     bag_kg_example    the example in "How many kg does one bag hold?"; bag_kg_button adds a one-tap answer
+#     cooperative_label the farmer-type option for cooperatives
+#     legal_structures  one list for every organisation type (code, label); omitted: the per-type lists in
+#                       ezina-connect app/workflows/farmer_flow.py
+#     registration_hint what the registration number question names
+
+default: ZM
+farmer_fallback: KE  # numbers from countries without farmer settings are registered as before (Kenyan ID)
+
+countries:
+  - code: ZM
+    name: Zambia
+    pilot: true
+    calling_code: "260"
+    national_digits: 9
+    phone_example: "+260 971 234 567"
+    currency: {code: ZMW, symbol: "K", decimals: 2}
+    timezone: Africa/Lusaka
+    languages: [en]
+    admin_levels: [province, district]
+    buyer:
+      tax_id_label: TPIN
+      tax_id_pattern: '^\d{10}$'
+      tax_id_hint: "10 digits, issued by the Zambia Revenue Authority (ZRA)"
+      tax_id_error: "Please enter your TPIN: 10 digits, issued by ZRA."
+      registration_label: PACRA registration number
+    farmer:
+      id_country: ZM
+      address_parts: "village/town, area and district"
+      address_example: "Chongwe, Lusaka Province"
+      admin_word: district
+      bag_kg_example: 50
+      bag_kg_button: 50
+      cooperative_label: Cooperative
+      legal_structures:
+        - {code: cooperative_society, label: "Cooperative society"}
+        - {code: registered_company, label: "Registered company (PACRA)"}
+        - {code: farmer_group, label: "Farmer group / association"}
+        - {code: other, label: "Other"}
+      registration_hint: "the PACRA or cooperative registration number"
+
+  - code: KE
+    name: Kenya
+    calling_code: "254"
+    phone_example: "+254 712 345 678"
+    currency: {code: KES, symbol: "KSh", decimals: 2}
+    timezone: Africa/Nairobi
+    languages: [en]
+    admin_levels: [county, sub_county]
+    buyer:
+      tax_id_label: Tax ID
+      registration_label: Company registration number
+    farmer:
+      id_country: KE
+      address_parts: "village/town, area and county"
+      address_example: "Kiamba Village, Njoro, Nakuru"
+      admin_word: county
+      bag_kg_example: 90
+      cooperative_label: Cooperative / FPO
+      registration_hint: "the registration number"
+
+  - code: IN
+    name: India
+    calling_code: "91"
+    phone_example: "+91 98765 43210"
+    currency: {code: INR, symbol: "₹", decimals: 2}
+    timezone: Asia/Kolkata
+    languages: [en]
+    admin_levels: [state]
+    buyer:
+      tax_id_label: Tax ID
+      registration_label: Company registration number
+
+  - code: BW
+    name: Botswana
+    calling_code: "267"
+    phone_example: "+267 71 234 567"
+    currency: {code: BWP, symbol: "P", decimals: 2}
+    timezone: Africa/Gaborone
+    languages: [en]
+    admin_levels: [district, town]
+    buyer:
+      tax_id_label: Tax ID
+      registration_label: Company registration number

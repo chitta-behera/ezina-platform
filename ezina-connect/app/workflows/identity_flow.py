@@ -14,6 +14,7 @@ from pathlib import Path
 
 import yaml
 
+from ezina_domain import countries
 from app.enums import IdentityStatus, Step
 from app.schemas.conversation import Draft
 
@@ -98,7 +99,9 @@ def extraction_for(code: str | None) -> ExtractSpec | None:
 
 
 def id_types(country: str | None) -> list[IdType]:
-    return list(_load()[0].get((country or "").upper(), []))
+    """The ID types of a country; no country (a draft not yet tied to a number): the fallback country's."""
+    code = (country or countries.farmer_profile(None).id_country).upper()
+    return list(_load()[0].get(code, []))
 
 
 def find_type(country: str | None, code: str | None) -> IdType | None:

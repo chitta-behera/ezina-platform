@@ -98,7 +98,10 @@ class AreaIndex:
         if not country:
             return None
         n = norm(text)
-        for key in (n, _SUFFIX.sub("", n).strip()):
+        base = _SUFFIX.sub("", n).strip()
+        # Zambian provinces are stored as "Central Province" (a bare "Central" would be found inside any address):
+        # typed on its own, "Central" still means the province
+        for key in (n, base, f"{base} province" if base else ""):
             if key and (found := self._names.get((country, key))):
                 return self._pick(found)
         return None
@@ -110,9 +113,18 @@ class AreaIndex:
         if (exact := self.match_text(text, country)) is not None:
             return exact
         hay = f" {norm(text)} "
-        hits = [a for (c, name), areas in self._names.items() if c == country and f" {name} " in hay for a in areas]
-        if not hits:
+        found = {name: areas for (c, name), areas in self._names.items() if c == country and f" {name} " in hay}
+        if not found:
             return None
+
+        def standalone(n: str) -> bool:  # "lusaka" inside "lusaka province" is not a separate place
+            h = hay
+            for m in sorted(found, key=len, reverse=True):
+                if len(m) > len(n) and f" {n} " in f" {m} ":
+                    h = h.replace(f" {m} ", " | ")
+            return f" {n} " in h
+
+        hits = list({a.id: a for name, areas in found.items() if standalone(name) for a in areas}.values())
         # prefer a sub-county (more specific); among equals, the longest name (Kitui Central over Kitui)
         best_len = {a.id: max(len(n) for n in [norm(a.name), *(norm(x) for x in a.aliases)] if f" {n} " in hay)
                     for a in hits}

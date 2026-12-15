@@ -8,9 +8,9 @@ import { Alert, Button, Spinner } from "@/components/ui";
 import { referenceApi } from "@/lib/buying";
 import { fmtDate } from "@/lib/ops";
 import { SOURCE_LABEL, priceApi, type MarketImport, type PriceStat } from "@/lib/prices";
+import { useCountries } from "@/lib/countries";
 
 const control = "rounded-[var(--radius-btn)] border border-line bg-paper px-2 py-1.5 text-sm";
-const CURRENCY: Record<string, string> = { KE: "KES", IN: "INR", BW: "BWP" };
 const num = (v: number | null) => (v === null ? "—" : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 function ImportPanel() {
@@ -126,7 +126,10 @@ function ImportPanel() {
 }
 
 export function PriceDashboard() {
-  const [country, setCountry] = useState("KE");
+  const countries = useCountries();
+  const [chosen, setCountry] = useState("");
+  // until one is chosen: the default country (Zambia)
+  const country = chosen || countries.find((c) => c.default)?.code || countries[0]?.code || "";
   const [crop, setCrop] = useState("");
   const [grade, setGrade] = useState("any");
   const [area, setArea] = useState("*");
@@ -150,10 +153,11 @@ export function PriceDashboard() {
     referenceApi.grades(crop || undefined).then((r) => setGrades(r.items)).catch(() => undefined);
   }, [crop]);
   useEffect(() => {
+    if (!country) return;
     priceApi.areas(country).then((r) => setAreas(r.items)).catch(() => setAreas([]));
   }, [country]);
   useEffect(() => {
-    if (!crop) return;
+    if (!crop || !country) return;
     priceApi
       .stats({ country, crop, grade, area, period_type: periodType })
       .then((r) => {
@@ -163,7 +167,9 @@ export function PriceDashboard() {
       .catch((e: Error) => setError(e.message));
   }, [country, crop, grade, area, periodType]);
 
-  const currency = CURRENCY[country] ?? "";
+  const info = countries.find((c) => c.code === country);
+  const currency = info?.currency ?? "";
+  const symbol = info?.currency_symbol ?? currency;
   const rows = (stats ?? []).slice().sort((a, b) => (a.period_start < b.period_start ? 1 : a.period_start > b.period_start ? -1 : a.source.localeCompare(b.source)));
   const latestCombined = rows.find((s) => s.source === "combined");
 
@@ -178,9 +184,11 @@ export function PriceDashboard() {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Country" value={country} onChange={(e) => (setCountry(e.target.value), setArea("*"))} className={control}>
-          <option value="KE">Kenya</option>
-          <option value="IN">India</option>
-          <option value="BW">Botswana</option>
+          {countries.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.name}
+            </option>
+          ))}
         </select>
         <select aria-label="Crop" value={crop} onChange={(e) => setCrop(e.target.value)} className={control}>
           {crops.map((c) => (
@@ -216,7 +224,7 @@ export function PriceDashboard() {
       </div>
       {error && <Alert tone="bad">{error}</Alert>}
 
-      <Section title={`Median price per kg (${currency})`}>{!stats ? <Spinner /> : <PriceTrend stats={stats} periodType={periodType} currency={currency} />}</Section>
+      <Section title={`Median price per kg (${currency})`}>{!stats ? <Spinner /> : <PriceTrend stats={stats} periodType={periodType} currency={currency} symbol={symbol} />}</Section>
 
       {latestCombined && (
         <Section title="Where the latest figure comes from">

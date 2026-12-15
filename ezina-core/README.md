@@ -161,7 +161,7 @@ through `Mailer`; failures retry with backoff (`CORE_EMAIL_*`) and end as `faile
   location (same area 1.0, same county or within `distance_limit_km` 0.6, else 0.1), timing (overlap 1.0, within
   tolerance 0.5), quantity (share of the minimum), variety, grade (to confirm: 0.5). Reasons and flags
   (`partial_quantity`, `exceeds_max`, `variety_unconfirmed`, `grade_to_confirm`, `location_unconfirmed`) are stored.
-  Places come from `admin_areas` (Kenya counties / sub-counties, Botswana districts / towns, Indian states; seeded from
+  Places come from `admin_areas` (Zambian provinces / districts, Kenya counties / sub-counties, Botswana districts / towns, Indian states; seeded from
   `app/geo/data/admin_areas.csv`); the farm's area is the crop pin's nearest county, else the address text.
 - **Engine** (`engine.py`): upsert one row per (crop, request); below the threshold nothing is stored and an open match
   is closed; an edited crop or request sends an approved match back to `suggested`; final statuses are never touched.

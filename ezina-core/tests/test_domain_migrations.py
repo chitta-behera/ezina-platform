@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent  # ezina-core/
-HEAD = "core_0005"
+HEAD = "core_0006"
 
 
 def _alembic(db: Path, *args: str) -> subprocess.CompletedProcess:
@@ -239,7 +239,7 @@ def test_core_0003_fills_buyer_countries_seeds_and_widens_review_actions(tmp_pat
     assert BUYING <= _tables(db) and _versions(db) == {HEAD}
     with sqlite3.connect(db) as c:
         assert dict(c.execute("select user_id, country from buyers")) == {"u1": "KE", "u2": "BW"}
-        assert {r[0] for r in c.execute("select code from countries")} == {"KE", "IN", "BW"}
+        assert [r[0] for r in c.execute("select code from countries order by sort_order")] == ["ZM", "KE", "IN", "BW"]
         assert [r[0] for r in c.execute("select code from grades order by sort_order")] == [
             "any", "grade_a", "grade_b", "grade_c", "other"]
         c.execute("insert into review_actions values ('r1', 'buying_request', 'x', 'approve', null, null, null, "
@@ -300,13 +300,13 @@ def test_core_0004_seeds_areas_and_resolves_existing_locations(tmp_path):
     assert (MATCHING | PRICES) <= _tables(db) and _versions(db) == {HEAD}
     assert "show_company_to_farmers" in _cols(db, "buyers")
     with sqlite3.connect(db) as c:
-        assert c.execute("select count(*) from admin_areas").fetchone()[0] == 402
+        assert c.execute("select count(*) from admin_areas").fetchone()[0] == 402 + 126  # + Zambia (core_0006)
         assert c.execute("select count(*) from admin_areas where country='KE' and level=2").fetchone()[0] == 290
         assert c.execute("select admin_area_id from buying_request_locations").fetchone()[0] == "KE-32-02"
         assert c.execute("select show_company_to_farmers from buyers").fetchone()[0] == 0
     _ok(db, "upgrade", "head")  # nothing seeded twice
     with sqlite3.connect(db) as c:
-        assert c.execute("select count(*) from admin_areas").fetchone()[0] == 402
+        assert c.execute("select count(*) from admin_areas").fetchone()[0] == 402 + 126
 
 
 def test_core_0004_downgrade_refuses_while_matches_exist(tmp_path):
@@ -332,3 +332,28 @@ def test_core_0004_downgrade_refuses_while_matches_exist(tmp_path):
     r = _alembic(db, "downgrade", "core_0003")
     assert r.returncode != 0 and "downgrade refused" in r.stderr
     assert "matches" in _tables(db)
+
+
+# ------------------------------------------------------------------ core_0006: Zambia
+def test_core_0006_adds_zambia_first_with_its_provinces_and_districts_and_reverses(tmp_path):
+    db = tmp_path / "zm.db"
+    _ok(db, "upgrade", "core_0005")
+    with sqlite3.connect(db) as c:  # a changed fact is put back from countries.yaml; `active` is left alone
+        c.execute("update countries set timezone = 'UTC', active = 0 where code = 'KE'")
+    _ok(db, "upgrade", "head")
+    _ok(db, "upgrade", "head")  # safe to re-run
+    with sqlite3.connect(db) as c:
+        assert c.execute("select code, name, currency, currency_symbol, timezone, active from countries "
+                         "order by sort_order limit 1").fetchone() == ("ZM", "Zambia", "ZMW", "K", "Africa/Lusaka", 1)
+        assert c.execute("select timezone, active from countries where code = 'KE'").fetchone() == ("Africa/Nairobi", 0)
+        levels = dict(c.execute("select level, count(*) from admin_areas where country = 'ZM' group by level"))
+        assert levels == {1: 10, 2: 116}
+        assert c.execute("select name, kind from admin_areas where id = 'ZM-09'").fetchone() == ("Lusaka Province", "province")
+        assert c.execute("select name, parent_id from admin_areas where name = 'Chongwe'").fetchone() == ("Chongwe", "ZM-09")
+        assert c.execute("select count(*) from admin_areas where country = 'ZM' and lat is null").fetchone()[0] == 0
+    _ok(db, "downgrade", "core_0005")
+    with sqlite3.connect(db) as c:
+        assert c.execute("select count(*) from admin_areas where country = 'ZM'").fetchone()[0] == 0
+        assert "ZM" not in {r[0] for r in c.execute("select code from countries")}
+    assert "sort_order" not in _cols(db, "countries")
+    _ok(db, "upgrade", "head")

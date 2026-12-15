@@ -401,3 +401,129 @@ IN-JK,IN,1,state,,Jammu and Kashmir,,33.8,76.6
 IN-LA,IN,1,state,,Ladakh,,34.15,77.6
 IN-LD,IN,1,state,,Lakshadweep,,10.6,72.6
 IN-PY,IN,1,state,,Puducherry,Pondicherry,11.9,79.8
+ZM-01,ZM,1,province,,Western Province,,-15.735,23.645
+ZM-02,ZM,1,province,,Central Province,,-14.138,29.3
+ZM-03,ZM,1,province,,Eastern Province,,-13.744,32.091
+ZM-04,ZM,1,province,,Luapula Province,,-11.681,29.258
+ZM-05,ZM,1,province,,Northern Province,,-9.66,30.95
+ZM-06,ZM,1,province,,North-Western Province,,-13.12,25.651
+ZM-07,ZM,1,province,,Southern Province,,-16.684,26.503
+ZM-08,ZM,1,province,,Copperbelt Province,,-12.992,27.775
+ZM-09,ZM,1,province,,Lusaka Province,,-15.208,29.834
+ZM-10,ZM,1,province,,Muchinga Province,,-11.963,31.351
+ZM-01-01,ZM,2,district,ZM-01,Kalabo,,-14.552,22.617
+ZM-01-02,ZM,2,district,ZM-01,Kaoma,,-14.733,24.004
+ZM-01-03,ZM,2,district,ZM-01,Limulunga,,-15.012,23.358
+ZM-01-04,ZM,2,district,ZM-01,Luampa,,-15.399,24.951
+ZM-01-05,ZM,2,district,ZM-01,Lukulu,,-14.403,23.496
+ZM-01-06,ZM,2,district,ZM-01,Mitete,,-14.212,22.965
+ZM-01-07,ZM,2,district,ZM-01,Mongu,,-15.422,23.729
+ZM-01-08,ZM,2,district,ZM-01,Mulobezi,,-16.129,24.623
+ZM-01-09,ZM,2,district,ZM-01,Mwandi,,-17.022,24.502
+ZM-01-10,ZM,2,district,ZM-01,Nalolo,,-15.806,22.919
+ZM-01-11,ZM,2,district,ZM-01,Nkeyema,,-14.888,25.174
+ZM-01-12,ZM,2,district,ZM-01,Senanga,,-16.17,23.71
+ZM-01-13,ZM,2,district,ZM-01,Sesheke,,-17.18,23.858
+ZM-01-14,ZM,2,district,ZM-01,Shangombo,,-16.217,22.362
+ZM-01-15,ZM,2,district,ZM-01,Sikongo,,-15.549,22.255
+ZM-01-16,ZM,2,district,ZM-01,Sioma,,-16.914,23.142
+ZM-02-01,ZM,2,district,ZM-02,Chibombo,,-14.704,27.678
+ZM-02-02,ZM,2,district,ZM-02,Chisamba,,-14.899,28.622
+ZM-02-03,ZM,2,district,ZM-02,Chitambo,,-12.793,30.468
+ZM-02-04,ZM,2,district,ZM-02,Kabwe,,-14.439,28.403
+ZM-02-05,ZM,2,district,ZM-02,Kapiri Mposhi,,-14.112,28.793
+ZM-02-06,ZM,2,district,ZM-02,Luano,,-14.581,29.387
+ZM-02-07,ZM,2,district,ZM-02,Mkushi,,-13.822,29.668
+ZM-02-08,ZM,2,district,ZM-02,Mumbwa,,-14.897,26.772
+ZM-02-09,ZM,2,district,ZM-02,Ngabwe,,-14.134,27.571
+ZM-02-10,ZM,2,district,ZM-02,Serenje,,-13.488,30.365
+ZM-02-11,ZM,2,district,ZM-02,Shibuyunji,,-15.479,27.735
+ZM-03-01,ZM,2,district,ZM-03,Chadiza,,-14.111,32.447
+ZM-03-02,ZM,2,district,ZM-03,Chipata,,-13.785,32.625
+ZM-03-03,ZM,2,district,ZM-03,Katete,,-13.995,31.989
+ZM-03-04,ZM,2,district,ZM-03,Lundazi,,-12.427,33.308
+ZM-03-05,ZM,2,district,ZM-03,Mambwe,,-13.465,31.863
+ZM-03-06,ZM,2,district,ZM-03,Nyimba,,-14.425,30.63
+ZM-03-07,ZM,2,district,ZM-03,Petauke,,-14.306,31.285
+ZM-03-08,ZM,2,district,ZM-03,Sinda,,-14.301,31.717
+ZM-03-09,ZM,2,district,ZM-03,Vubwi,,-14.023,32.911
+ZM-03-10,ZM,2,district,ZM-03,Chasefu,,-12.042,33.108
+ZM-03-11,ZM,2,district,ZM-03,Chipangali,,-13.293,32.636
+ZM-03-12,ZM,2,district,ZM-03,Kasenengwa,,-13.76,32.271
+ZM-03-13,ZM,2,district,ZM-03,Lumezi,,-12.611,32.564
+ZM-03-14,ZM,2,district,ZM-03,Lusangazi,,-13.724,31.404
+ZM-03-15,ZM,2,district,ZM-03,Chama,,-11.144,32.835
+ZM-04-01,ZM,2,district,ZM-04,Chembe,,-11.753,28.659
+ZM-04-02,ZM,2,district,ZM-04,Chienge,,-8.771,29.123
+ZM-04-03,ZM,2,district,ZM-04,Chipili,,-10.413,29.141
+ZM-04-04,ZM,2,district,ZM-04,Kawambwa,,-9.758,29.196
+ZM-04-05,ZM,2,district,ZM-04,Lunga,,-11.569,30.097
+ZM-04-06,ZM,2,district,ZM-04,Mansa,,-11.175,28.983
+ZM-04-07,ZM,2,district,ZM-04,Milenge,,-12.083,29.158
+ZM-04-08,ZM,2,district,ZM-04,Mwansabombwe,,-9.897,28.794
+ZM-04-09,ZM,2,district,ZM-04,Mwense,,-10.238,28.741
+ZM-04-10,ZM,2,district,ZM-04,Nchelenge,,-9.277,28.729
+ZM-04-11,ZM,2,district,ZM-04,Samfya,,-11.606,29.625
+ZM-04-12,ZM,2,district,ZM-04,Chifunabuli,,-11.023,29.665
+ZM-05-01,ZM,2,district,ZM-05,Chilubi,,-11.054,30.301
+ZM-05-02,ZM,2,district,ZM-05,Kaputa,,-9.042,29.369
+ZM-05-03,ZM,2,district,ZM-05,Kasama,,-10.422,31.021
+ZM-05-04,ZM,2,district,ZM-05,Luwingu,,-10.48,30.14
+ZM-05-05,ZM,2,district,ZM-05,Mbala,,-8.945,31.435
+ZM-05-06,ZM,2,district,ZM-05,Mporokoso,,-9.417,29.973
+ZM-05-07,ZM,2,district,ZM-05,Mpulungu,,-8.848,30.751
+ZM-05-08,ZM,2,district,ZM-05,Mungwi,,-9.941,31.678
+ZM-05-09,ZM,2,district,ZM-05,Nsama,,-8.882,29.942
+ZM-05-10,ZM,2,district,ZM-05,Senga Hill,,-9.313,31.663
+ZM-05-11,ZM,2,district,ZM-05,Lunte,,-9.846,30.24
+ZM-05-12,ZM,2,district,ZM-05,Lupososhi,,-10.478,29.66
+ZM-06-01,ZM,2,district,ZM-06,Chavuma,,-13.222,22.224
+ZM-06-02,ZM,2,district,ZM-06,Ikelenge,,-11.216,24.216
+ZM-06-03,ZM,2,district,ZM-06,Kabompo,,-13.671,23.971
+ZM-06-04,ZM,2,district,ZM-06,Kasempa,,-13.77,26.265
+ZM-06-05,ZM,2,district,ZM-06,Manyinga,,-12.924,24.356
+ZM-06-06,ZM,2,district,ZM-06,Mufumbwe,,-13.781,25.102
+ZM-06-07,ZM,2,district,ZM-06,Mwinilunga,,-12.081,24.639
+ZM-06-08,ZM,2,district,ZM-06,Solwezi,,-12.191,26.532
+ZM-06-09,ZM,2,district,ZM-06,Zambezi,,-13.615,23.27
+ZM-06-10,ZM,2,district,ZM-06,Kalumbila,,-12.407,25.675
+ZM-06-11,ZM,2,district,ZM-06,Mushindamo,,-12.072,27.183
+ZM-07-01,ZM,2,district,ZM-07,Chikankata,,-16.105,28.233
+ZM-07-02,ZM,2,district,ZM-07,Choma,,-16.852,27.024
+ZM-07-03,ZM,2,district,ZM-07,Gwembe,,-16.666,27.894
+ZM-07-04,ZM,2,district,ZM-07,Kalomo,,-16.611,26.413
+ZM-07-05,ZM,2,district,ZM-07,Kazungula,,-16.994,25.688
+ZM-07-06,ZM,2,district,ZM-07,Livingstone,,-17.798,25.843
+ZM-07-07,ZM,2,district,ZM-07,Mazabuka,,-15.916,27.73
+ZM-07-08,ZM,2,district,ZM-07,Monze,,-16.231,27.359
+ZM-07-09,ZM,2,district,ZM-07,Namwala,,-15.97,26.664
+ZM-07-10,ZM,2,district,ZM-07,Pemba,,-16.697,27.402
+ZM-07-11,ZM,2,district,ZM-07,Siavonga,,-16.442,28.457
+ZM-07-12,ZM,2,district,ZM-07,Sinazongwe,,-17.261,27.4
+ZM-07-13,ZM,2,district,ZM-07,Zimba,,-17.609,26.526
+ZM-07-14,ZM,2,district,ZM-07,Itezhi-Tezhi,,-15.758,25.863
+ZM-08-01,ZM,2,district,ZM-08,Chililabombwe,,-12.337,27.86
+ZM-08-02,ZM,2,district,ZM-08,Chingola,,-12.582,27.83
+ZM-08-03,ZM,2,district,ZM-08,Kalulushi,,-12.805,27.826
+ZM-08-04,ZM,2,district,ZM-08,Kitwe,,-12.862,28.26
+ZM-08-05,ZM,2,district,ZM-08,Luanshya,,-13.075,28.337
+ZM-08-06,ZM,2,district,ZM-08,Lufwanyama,,-13.049,27.448
+ZM-08-07,ZM,2,district,ZM-08,Masaiti,,-13.376,28.732
+ZM-08-08,ZM,2,district,ZM-08,Mpongwe,,-13.599,28.19
+ZM-08-09,ZM,2,district,ZM-08,Mufulira,,-12.567,28.282
+ZM-08-10,ZM,2,district,ZM-08,Ndola,,-12.88,28.468
+ZM-09-01,ZM,2,district,ZM-09,Chilanga,,-15.459,28.086
+ZM-09-02,ZM,2,district,ZM-09,Chirundu,,-16.095,28.662
+ZM-09-03,ZM,2,district,ZM-09,Chongwe,,-15.354,28.621
+ZM-09-04,ZM,2,district,ZM-09,Kafue,,-15.718,29.005
+ZM-09-05,ZM,2,district,ZM-09,Luangwa,,-15.4,30.118
+ZM-09-06,ZM,2,district,ZM-09,Lusaka,,-15.412,28.281
+ZM-09-07,ZM,2,district,ZM-09,Rufunsa,,-15.299,29.319
+ZM-10-01,ZM,2,district,ZM-10,Chinsali,,-10.373,32.214
+ZM-10-02,ZM,2,district,ZM-10,Isoka,,-10.072,32.761
+ZM-10-03,ZM,2,district,ZM-10,Mafinga,,-10.528,33.415
+ZM-10-04,ZM,2,district,ZM-10,Mpika,,-12.116,31.803
+ZM-10-05,ZM,2,district,ZM-10,Nakonde,,-9.496,32.539
+ZM-10-06,ZM,2,district,ZM-10,Shiwang'andu,,-11.032,31.67
+ZM-10-07,ZM,2,district,ZM-10,Kanchibiya,,-11.618,30.862
+ZM-10-08,ZM,2,district,ZM-10,Lavushimanda,,-12.664,31.115

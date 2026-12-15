@@ -7,6 +7,7 @@ import unicodedata
 from datetime import date
 
 from app.workflows import units
+from ezina_domain import countries
 
 
 class ValidationFailure(Exception):
@@ -45,13 +46,15 @@ def validate_text(value: str | None, *, field: str, label: str, min_len: int = 2
 ADDRESS_MIN_LEN = 5
 
 
-def validate_address(value: str | None) -> str:
-    """The farmer's address as typed (village/town, area, county): trimmed, at least 5 characters, with a letter."""
+def validate_address(value: str | None, country: str | None = None) -> str:
+    """The farmer's address as typed (village/town, area, county or district): trimmed, at least 5 characters, with
+    a letter. The example is the farmer's country's (ezina_domain countries.yaml)."""
     v = _clean(value)
     if len(v) < ADDRESS_MIN_LEN or len(v) > 300 or not _has_letter(v):
+        p = countries.farmer_profile(country)
         raise ValidationFailure(
-            "address", "Please type your address with your village or town, area and county. "
-                       "For example: _Kiamba Village, Njoro, Nakuru_")
+            "address", f"Please type your address with your village or town, area and {p.admin_word}. "
+                       f"For example: _{p.address_example}_")
     return v
 
 

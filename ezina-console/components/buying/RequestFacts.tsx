@@ -1,6 +1,6 @@
 import { Facts } from "@/components/buying/RequestForm";
-import { fmtDate } from "@/lib/ops";
 import type { BuyingRequest } from "@/lib/buying";
+import { fmtInZone } from "@/lib/countries";
 
 /** A saved request, in the buyer's own units; with `perKg`, the normalised per-kg values next to them (Ops). */
 export function RequestFacts({ r, perKg = false }: { r: BuyingRequest; perKg?: boolean }) {
@@ -21,7 +21,7 @@ export function RequestFacts({ r, perKg = false }: { r: BuyingRequest; perKg?: b
         ["Packaging", r.packaging_text],
         ["Payment terms", r.payment_terms_label],
         ["Payment methods", r.payment_methods_label],
-        ["Expires", r.expires_at ? fmtDate(r.expires_at, true) : null],
+        ["Expires", r.expires_at ? fmtInZone(r.expires_at, r.timezone, true) : null],
       ]}
     />
   );
