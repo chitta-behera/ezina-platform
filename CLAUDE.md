@@ -109,7 +109,7 @@ Beware shell variables `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY`: environment v
 - Questions show only their own answer options; optional steps (registration number, certificate, ID, selfie, field
   location, variety) add Skip. No Back / Cancel buttons on questions: Cancel is a button only on the Review step
   (Submit / Edit / Cancel, then a Yes, cancel / No, go back confirmation). Typed *back*, *cancel* and *menu* still
-  work but are not advertised in the questions. Unexpected input asks the current question again; never skip a step.
+  work; they are mentioned once, in the welcome (`messages.TYPED_NAV_HINT`), never in the questions. Unexpected input asks the current question again; never skip a step.
 - Migrations (in ezina-core): 0001 builds the baseline with `create_all` from the models, so every later migration must
   check before it changes anything (inspector-guarded) and must run safely on a database that already has rows.
 - Tests that need an Ops decision use `env.decide(entity, id, action, ...)` in `tests/conftest.py`: it writes what

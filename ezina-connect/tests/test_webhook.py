@@ -180,3 +180,11 @@ async def test_startup_recovery_reprocesses_unprocessed_messages(env):
 async def test_health(env):
     r = await env.client.get("/health")
     assert r.status_code == 200 and r.json()["database"] == "ok"
+
+
+async def test_the_welcome_tells_the_farmer_about_typed_back_and_cancel(env):
+    await env.text("Hi")
+    body = env.graph.texts()[0]
+    assert "You can type BACK at any time to go to the previous question, or CANCEL to stop." in body
+    assert body.index("CANCEL to stop") < body.index("Do you agree?") and len(body) <= 1024  # WhatsApp button body limit
+    assert env.graph.last_buttons() == ["consent_yes", "consent_no"]

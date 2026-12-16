@@ -23,6 +23,9 @@ Last updated: 2026-12-15
 
 ## What is working
 
+- **2026-12-16: Welcome mentions typed BACK / CANCEL.** The consent message adds "You can type BACK at any time to go
+  to the previous question, or CANCEL to stop." (`messages.TYPED_NAV_HINT`); questions still show no Back / Cancel
+  buttons. CANCEL still asks for confirmation. ezina-connect 430 tests.
 - **2026-12-15: ID step per country + layout-free ID name check.** Bug 1 (every non-Zambian farmer was asked for the
   "Kenyan National ID card"): the ID country came from the farmer *wording* fallback (KE) for +91, +267 and unknown
   numbers. Bug 2 (Indian name check broke): the same fallback sent Aadhaar photos to the `kenya_id` reader, which has

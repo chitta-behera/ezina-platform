@@ -65,6 +65,8 @@ def _opt(options: list[tuple[str, str, str | None]]) -> list[tuple[str, str, str
 
 # ------------------------------------------------------------------ welcome / consent
 WELCOME = "Welcome to Ezina! 🌱 We connect farmers with buyers looking for produce. Registering is free."
+# Said once, in the welcome: the questions themselves still show no Back / Cancel buttons
+TYPED_NAV_HINT = "You can type BACK at any time to go to the previous question, or CANCEL to stop."
 
 
 def consent_reply() -> Reply:
@@ -73,7 +75,8 @@ def consent_reply() -> Reply:
             f"{WELCOME}\n\n"
             "To register, we'll save your name, farmer type and address. You can also share a photo of your ID "
             "and a selfie so our team can verify you; these are kept private and used only for verification. "
-            "Once you're approved, you can register your crops so buyers can find them.\n\nDo you agree?"
+            "Once you're approved, you can register your crops so buyers can find them.\n\n"
+            f"{TYPED_NAV_HINT}\n\nDo you agree?"
         ),
         buttons=[Button(BTN_CONSENT_YES, "Yes, I agree"), Button(BTN_CONSENT_NO, "No")],
     )

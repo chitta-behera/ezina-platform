@@ -275,7 +275,7 @@ Buyers see a price hint in the request form; Ops see /ops/prices and a price che
 Farmer Registration (an individual farmer):
 
 Farmer: Hi
-Ezina: Welcome to Ezina! 🌱 … Do you agree?  [Yes, I agree] [No]
+Ezina: Welcome to Ezina! 🌱 … You can type BACK at any time to go to the previous question, or CANCEL to stop. Do you agree?  [Yes, I agree] [No]
 Farmer: [Yes, I agree]
 Ezina: Thank you! What is your full name?
 Farmer: John Kamau
